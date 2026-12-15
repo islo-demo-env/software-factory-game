@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../../../.."
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl xz-utils
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+curl -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz -o "$archive"
+sudo tar -xJf "$archive" -C /usr/local --strip-components=1
+exec /usr/local/bin/npm ci
