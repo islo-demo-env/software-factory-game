@@ -15,20 +15,18 @@ $("invite").onclick = () =>
 $("join").onclick = () => send("join");
 let g, mode;
 const scene = new T.Scene(),
-  cam = new T.OrthographicCamera(-8, 8, 5, -5, 0.1, 100),
+  cam = new T.PerspectiveCamera(38, 1, 0.1, 100),
   r = new T.WebGLRenderer({ antialias: true, alpha: true });
 document.body.append(r.domElement);
-cam.position.set(0, 15, 10);
-cam.lookAt(0, 0, 0);
+r.setPixelRatio(Math.min(devicePixelRatio, 2));
+r.shadowMap.enabled = true;
+r.shadowMap.type = T.PCFShadowMap;
 onresize = () => {
-  let w = Math.max(15, (10 * innerWidth) / innerHeight),
-    h = (w * innerHeight) / innerWidth;
-  Object.assign(cam, {
-    left: -w / 2,
-    right: w / 2,
-    top: h / 2,
-    bottom: -h / 2,
-  });
+  cam.aspect = innerWidth / innerHeight;
+  const distance = Math.max(13.8, 22 / cam.aspect + 2.8);
+  cam.far = distance + 50;
+  cam.position.set(0, distance * 0.72, distance * 0.694);
+  cam.lookAt(0, 0, 0.15);
   cam.updateProjectionMatrix();
   r.setSize(innerWidth, innerHeight);
 };
@@ -36,6 +34,10 @@ onresize();
 scene.add(new T.HemisphereLight(0xffffff, 0xbac9ff, 2));
 let sun = new T.DirectionalLight(0xffedca, 2);
 sun.position.set(-4, 8, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 8, bottom: -8 });
+sun.shadow.normalBias = 0.025;
 scene.add(sun);
 const geo = new T.BoxGeometry(),
   materials = {},
@@ -49,7 +51,10 @@ function box(x, y, z, w, h, d, c) {
   );
   m.position.set(x, y, z);
   m.scale.set(w, h, d);
+  m.castShadow = y > 0.08;
+  m.receiveShadow = true;
   group.add(m);
+  return m;
 }
 function label(x, y, z, text, color = "#fff", width = 1) {
   let key = text + color;
@@ -76,34 +81,203 @@ function label(x, y, z, text, color = "#fff", width = 1) {
     labels.set(key, new T.SpriteMaterial({ map, depthTest: false }));
   }
   let s = new T.Sprite(labels.get(key));
-  s.scale.set(width, width * 0.22, 1);
+  s.scale.set(width, width * (width <= 1 ? 0.29 : 0.22), 1);
   s.position.set(x, y, z);
   s.renderOrder = 10;
   group.add(s);
 }
 const colors = ["#59f2bf", "#ffac51", "#ca91ff", "#6fd3ff"],
   arrows = "→↓←↑";
+const ball = new T.SphereGeometry(0.5, 20, 14),
+  drum = new T.CylinderGeometry(0.5, 0.5, 1, 24);
+function oval(x, y, z, w, h, d, c, shape = ball) {
+  const m = box(x, y, z, w, h, d, c);
+  m.geometry = shape;
+  return m;
+}
+const dark = 0x17293e,
+  ivory = 0xfff3d5,
+  mint = 0x4affd3;
+function person(x, z, c, p) {
+  const skin = [0xffb180, 0x995230, 0xe5a277, 0xc57a46][p.id],
+    hair = [0x432332, 0x241622, 0x872f20, 0x322131][p.id];
+  oval(x, 0.027, z, 0.86, 0.026, 0.66, 0x354860);
+  oval(x, 0.55, z, 0.49, 0.57, 0.34, c);
+  oval(x, 0.94, z, 0.6, 0.62, 0.55, skin);
+  oval(x, 1.1, z - 0.06, 0.67, 0.43, 0.59, hair);
+  for (let side of [-1, 1]) {
+    const a = side;
+    oval(x + a * 0.29, 0.94, z, 0.108, 0.16, 0.13, skin);
+    oval(x + a * 0.256, 1.06, z + 0.09, 0.119, 0.22, 0.16, hair);
+    oval(x + a * 0.108, 0.965, z + 0.252, 0.053, 0.088, 0.044, dark);
+    oval(x + a * 0.108, 1.04, z + 0.241, 0.091, 0.027, 0.034, hair);
+    oval(x + a * 0.25, 0.61, z, 0.166, 0.25, 0.21, c);
+    oval(
+      x + a * 0.26,
+      0.45,
+      z + (p.hold ? 0.21 : 0.075),
+      0.147,
+      0.19,
+      0.165,
+      skin,
+    );
+    oval(x + a * 0.115, 0.259, z, 0.19, 0.37, 0.22, dark);
+    oval(x + a * 0.12, 0.113, z + 0.045, 0.206, 0.159, 0.319, ivory);
+  }
+  oval(x, 0.92, z + 0.277, 0.08, 0.071, 0.064, skin);
+  oval(x, 0.857, z + 0.253, 0.091, 0.027, 0.024, hair);
+  oval(x - 0.11, 1.188, z + 0.17, 0.42, 0.2, 0.24, hair).rotation.z = 0.32;
+  oval(x, 1.306, z - 0.055, 0.34, 0.058, 0.28, c);
+  box(x, 0.6, z + 0.17, 0.055, 0.22, 0.022, dark);
+  box(x + 0.084, 0.587, z + 0.16, 0.093, 0.087, 0.03, ivory);
+  if (p.b) box(x, 0.5, z + 0.28, 0.39, 0.26, 0.065, 0xffbd35);
+}
+function machine(x, z, k, c) {
+  box(x, 0.05, z, 0.94, 0.1, 0.88, dark);
+  if (k === "DB") {
+    for (let j = 0; j < 3; j++) {
+      oval(x, 0.21 + j * 0.27, z, 0.76, 0.235, 0.76, 0x7261bc, drum);
+      oval(x, 0.32 + j * 0.27, z, 0.75, 0.04, 0.75, 0xbfa6ff, drum);
+      box(x, 0.21 + j * 0.27, z + 0.38, 0.14, 0.05, 0.03, mint);
+    }
+  } else if (["Server", "Cloud", "Repo"].includes(k)) {
+    box(x, 0.53, z, 0.73, 0.92, 0.61, k === "Repo" ? 0x406db9 : dark);
+    for (let i = 0; i < 4; i++) {
+      box(x, 0.23 + i * 0.2, z + 0.32, 0.63, 0.158, 0.05, 0x253750);
+      box(
+        x - 0.18,
+        0.23 + i * 0.2,
+        z + 0.351,
+        0.18,
+        0.044,
+        0.01,
+        i % 2 ? mint : 0xffac48,
+      );
+    }
+    for (let j = -2; j <= 2; j++)
+      box(x + j * 0.105, 1, z, 0.052, 0.02, 0.4, dark);
+  } else if (k === "Inbox") {
+    box(x, 0.32, z, 0.78, 0.48, 0.64, c);
+    for (let j = 0; j < 3; j++) {
+      box(x, 0.55 + j * 0.08, z, 0.6, 0.07, 0.42, ivory).rotation.y = j * 0.14;
+    }
+    box(x, 0.36, z + 0.33, 0.48, 0.094, 0.035, dark);
+  } else if (k === "Live") {
+    oval(x, 0.22, z, 0.85, 0.29, 0.85, dark, drum);
+    oval(x, 0.38, z, 0.74, 0.07, 0.74, mint, drum);
+    oval(x, 0.62, z, 0.19, 0.53, 0.19, ivory, drum);
+    oval(x, 0.91, z, 0.41, 0.39, 0.41, 0xff6940);
+  } else {
+    box(x, 0.33, z, 0.78, 0.5, 0.62, c);
+    box(x, 0.6, z, 0.92, 0.082, 0.76, ivory);
+    box(x, 0.855, z - 0.185, 0.71, 0.42, 0.106, dark);
+    for (let j = 0; j < 3; j++)
+      box(
+        x - 0.095 + j * 0.042,
+        0.96 - j * 0.096,
+        z - 0.122,
+        0.34 - j * 0.055,
+        0.045,
+        0.015,
+        j === 1 ? 0xffb548 : mint,
+      );
+    for (let j = 0; j < 3; j++)
+      box(x, 0.65, z + 0.1 + j * 0.067, 0.47, 0.035, 0.05, dark);
+    oval(x + 0.34, 0.675, z + 0.17, 0.095, 0.06, 0.15, dark);
+  }
+}
+
+const displays = ["#62f5cd", "#ffc35c", "#72caff"].map((accent, i) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 768;
+  canvas.height = 300;
+  const ctx = canvas.getContext("2d");
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  const panel = new T.Group();
+  panel.position.set((i - 1) * 4.35, 1.34, -3.31);
+  panel.rotation.x = -0.29;
+  scene.add(panel);
+  function frame(w, h, d, y, z, color) {
+    const part = new T.Mesh(geo, new T.MeshStandardMaterial({ color }));
+    part.scale.set(w, h, d);
+    part.position.set(0, y, z);
+    panel.add(part);
+  }
+  frame(4.19, 1.85, 0.22, 0, 0, 0x111e30);
+  frame(4.08, 1.73, 0.05, 0, 0.12, 0x435975);
+  frame(0.7, 0.036, 0.03, -0.869, 0.15, accent);
+  const face = new T.Mesh(
+    new T.PlaneGeometry(3.99, 1.62),
+    new T.MeshBasicMaterial({ map }),
+  );
+  face.position.z = 0.151;
+  panel.add(face);
+  let last;
+  return (title, value, detail, ratio) => {
+    const key = [title, value, detail, ratio].join("|");
+    if (last === key) return;
+    last = key;
+    ctx.fillStyle = "#081829";
+    ctx.fillRect(0, 0, 768, 300);
+    ctx.fillStyle = accent;
+    ctx.fillRect(28, 28, 17, 46);
+    ctx.font = "bold 51px sans-serif";
+    ctx.fillText(title, 65, 69);
+    ctx.fillStyle = "#f3fcff";
+    ctx.font = "bold 116px sans-serif";
+    ctx.fillText(value, 25, 190, 715);
+    ctx.fillStyle = accent;
+    ctx.font = "bold 53px sans-serif";
+    ctx.fillText(detail, 30, 268, ratio == null ? 700 : 355);
+    if (ratio != null)
+      for (let j = 0; j < 12; j++) {
+        ctx.fillStyle =
+          j < ratio * 12 ? (ratio > 1 ? "#ff665d" : accent) : "#294157";
+        ctx.fillRect(403 + j * 28, 226, 22, 43);
+      }
+    map.needsUpdate = true;
+  };
+});
+function dashboards() {
+  const power = g.power ?? g.cpu[2],
+    load = g.load || 1,
+    goal = 10 * 2 ** g.level;
+  displays[0](
+    "RELEASE  /  V" + g.version,
+    g.app || "Offline",
+    g.feature || "MVP",
+  );
+  displays[1](
+    "ACTIVE USERS",
+    g.users.toLocaleString(),
+    "Goal " + Intl.NumberFormat("en", { notation: "compact" }).format(goal),
+    g.users / goal,
+  );
+  displays[2](
+    "LIVE COMPUTE",
+    power + " / " + load,
+    power < load ? "Overload" : "Capacity",
+    load / Math.max(0.01, power),
+  );
+}
+
 function draw() {
   group.clear();
+  for (let side of [-1, 1]) {
+    box(side * 6.67, 0.19, 0, 0.26, 0.65, 7.3, dark);
+    box(side * 6.67, 0.54, 0, 0.28, 0.07, 7.3, 0xefa945);
+  }
+  for (let j = -6; j <= 6; j++) {
+    box(j, -0.27, 3.71, 0.78, 0.26, 0.05, 0x455973);
+    box(j, 0.81, -3.72, 0.15, 1.95, 0.29, dark);
+  }
+  box(0, 1.09, -3.89, 13.6, 2.62, 0.24, 0x425871);
+  box(0, 2.42, -3.85, 13.6, 0.084, 0.28, 0x77efe4);
+
   box(0, -0.32, 0, 13.4, 0.45, 7.4, 0x283551);
   box(0, 0.4, -3.68, 13.4, 1, 0.24, 0x263650);
-  label(
-    -4,
-    1,
-    -3.65,
-    (g.app || "NEW") + " / " + (g.feature || "MVP"),
-    "#73ffd6",
-    3.6,
-  );
-  label(0, 1, -3.65, g.users + " USERS", "#ffbf66", 3.4);
-  label(
-    4,
-    1,
-    -3.65,
-    "LIVE " + (g.power ?? g.cpu[2]) + " / " + (g.load || 1),
-    "#7ecfff",
-    3.4,
-  );
+  dashboards();
   g.tiles.forEach((t, i) => {
     let x = (i % 13) - 6,
       z = Math.floor(i / 13) - 3;
@@ -114,7 +288,7 @@ function draw() {
       0.975,
       0.1,
       0.975,
-      t.fire ? 0xef5162 : i % 2 ? 0x586c87 : 0x526781,
+      t.fire ? 0xef5162 : i % 2 ? 0x859bad : 0x8196a9,
     );
     if (i >= 78) {
       let k = g.dock[i - 78];
@@ -157,11 +331,8 @@ function draw() {
           : t.k === "Inbox"
             ? 0xf6aa35
             : 0x5878e7;
-      box(x, 0.29, z, 0.88, 0.56, 0.8, c);
-      box(x, 0.6, z, 0.78, 0.08, 0.74, 0xdfeeff);
-      box(x, 0.8, z - 0.22, 0.62, 0.38, 0.12, 0x16253c);
-      box(x, 0.81, z - 0.15, 0.49, 0.22, 0.02, c);
-      label(x, 1.15, z, t.k, t.fire ? "#ff6969" : "#fff");
+      machine(x, z, t.k, c);
+      label(x, 1.34, z, t.k, t.fire ? "#ff6969" : "#fff");
     }
     if (t.b || t.upper)
       box(
@@ -212,24 +383,17 @@ function draw() {
       if (op !== "wait")
         label(
           x,
-          1.7,
+          2.09,
           z,
           ["Space", "Enter", "U", "7"][seat] + " · " + hint,
           c,
           2.35,
         );
     }
-    box(x, 0.32, z, 0.46, 0.55, 0.4, c);
-    box(x, 0.75, z, 0.57, 0.42, 0.52, c);
-    box(x, 0.77, z + 0.25, 0.46, 0.22, 0.06, 0x15253c);
-    for (let a of [-1, 1]) {
-      box(x + a * 0.11, 0.77, z + 0.29, 0.055, 0.09, 0.02, 0xffffff);
-      box(x + a * 0.14, 0.09, z, 0.17, 0.15, 0.29, 0x15253c);
-    }
-    if (p.b) box(x, 0.45, z + 0.32, 0.34, 0.26, 0.18, 0xffd859);
+    person(x, z, c, p);
     label(
       x,
-      1.18,
+      1.59,
       z,
       "P" + (p.id + 1) + arrows[p.dir] + (p.hold ? " " + p.timer : ""),
       c,
