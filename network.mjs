@@ -1,109 +1,59 @@
-import {
-  migrate,
-  kiosks,
-  fresh,
-  tick,
-  input,
-  tools,
-  context,
-  dock,
-} from "./simulation.mjs";
+import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import fs from "node:fs";
 import { server } from "./http-adapter.mjs";
 import { demo, play } from "./demo.mjs";
-import { hatForPlayer } from "./hats.mjs";
-server.listen(8080);
-let rooms = new Map();
-new WebSocketServer({ server }).on("connection", (ws, req) => {
-  if (req.url === "/?demo") {
-    const g = demo();
-    const timer = setInterval(() => {
-      play(g);
-      if (ws.readyState === 1 && ws.bufferedAmount < 64000)
-        ws.send(
-          JSON.stringify({
-            ...g,
-            kiosks: g.app ? {} : kiosks,
-            dock: tools.map((_, i) => dock(g, 91 + i)),
-            actions: g.p.map((p) => context(g, p)),
-            local: g.p.map((p) => p.id),
-            tools,
-          }),
-        );
-    }, 100);
-    ws.on("close", () => clearInterval(timer));
-    return;
-  }
-  let id = req.url.slice(1);
-  if (!/^[a-z0-9-]{1,32}$/i.test(id)) return ws.close();
-  let file = "save-" + id + ".json";
-  if (!rooms.has(id))
-    rooms.set(id, {
-      g: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : fresh(),
-      clients: new Set(),
-      file,
-    });
-  let r = rooms.get(id),
-    g = r.g,
-    local = [];
-  migrate(g);
-  r.clients.add(ws);
-  function join() {
-    let n = [0, 1, 2, 3].find((x) => !g.p.some((p) => p.id === x));
-    if (n == null) return;
-    let p = {
-      id: n,
-      hat: hatForPlayer(id, n),
-      i: 40 + n,
-      dir: 3,
-      tool: 0,
-      xp: g.skills?.[n] || [0, 0, 0],
-      timer: 0,
-    };
-    local.push(p);
-    g.p.push(p);
-    (g.skills ??= {})[n] = p.xp;
-  }
-  join();
-  ws.on("message", (msg) => {
-    let [i, a] = String(msg).split(":");
-    if (!/^(join|use|stop|[0-3]|upgrade[012])$/.test(a)) return;
-    if (a === "join") join();
-    else if (/^[0-3]$/.test(i) && a) input(g, local[i], a);
-  });
-  ws.on("close", () => {
-    r.clients.delete(ws);
-    for (let p of local) {
-      (g.skills ??= {})[p.id] = p.xp;
-      if (p.b) {
-        let t = g.tiles.find((t) => !t.b && !t.k && t.belt == null);
-        if (t) t.b = p.b;
-      }
-      g.p.splice(g.p.indexOf(p), 1);
+import { createRoom, saveRoom, joinSeat, leaveSeats, handleRoomMessage, roomFrame, tickRoom } from "./room-adapter.mjs";
+
+/** Attach the WebSocket transport to the HTTP adapter. Rooms pause when empty. */
+export function startNetwork(port = 8080, saveDir = process.cwd(), host) {
+  const rooms = new Map();
+  const sockets = new WebSocketServer({ server });
+  sockets.on("connection", (socket, request) => {
+    if (request.url === "/?demo") {
+      const game = demo();
+      const timer = setInterval(() => {
+        play(game);
+        if (socket.readyState === 1 && socket.bufferedAmount < 64000)
+          socket.send(JSON.stringify(roomFrame(game, game.p.map((player) => player.id))));
+      }, 100);
+      socket.on("close", () => clearInterval(timer));
+      return;
     }
-    save(r);
-    if (!r.clients.size) rooms.delete(id);
+    const id = request.url.slice(1);
+    if (!/^[a-z0-9-]{1,32}$/i.test(id)) return socket.close();
+    if (!rooms.has(id)) rooms.set(id, createRoom(id, saveDir));
+    const room = rooms.get(id);
+    const local = [];
+    room.clients.add(socket);
+    joinSeat(room.game, id, local);
+    socket.on("message", (message) => handleRoomMessage(room.game, id, local, message));
+    socket.on("close", () => {
+      room.clients.delete(socket);
+      leaveSeats(room.game, local);
+      saveRoom(room);
+      if (!room.clients.size) rooms.delete(id);
+    });
+    socket.frame = () => socket.send(JSON.stringify(roomFrame(room.game, local.map((player) => player.id))));
   });
-  ws.frame = () =>
-    ws.send(
-      JSON.stringify({
-        ...g,
-        kiosks: g.app ? {} : kiosks,
-        dock: tools.map((_, i) => dock(g, 91 + i)),
-        actions: g.p.map((p) => context(g, p)),
-        local: local.map((p) => p.id),
-        tools,
-      }),
-    );
-});
-function save({ file, g }) {
-  fs.writeFileSync(file, JSON.stringify({ ...g, p: [] }));
+  const timer = setInterval(() => {
+    for (const room of rooms.values()) {
+      tickRoom(room);
+      for (const socket of room.clients) socket.frame();
+      if (room.game.clock % 50 === 0) saveRoom(room);
+    }
+  }, 100);
+  server.listen(port, host);
+  return {
+    server,
+    sockets,
+    rooms,
+    async close() {
+      clearInterval(timer);
+      for (const socket of sockets.clients) socket.terminate();
+      await new Promise((resolve) => sockets.close(resolve));
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
 }
-setInterval(() => {
-  for (let r of rooms.values()) {
-    tick(r.g);
-    for (let ws of r.clients) ws.frame();
-    if (r.g.clock % 50 === 0) save(r);
-  }
-}, 100);
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) startNetwork();
