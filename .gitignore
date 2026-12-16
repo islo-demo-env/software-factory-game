@@ -1,2 +1,7 @@
 node_modules/
 save-*.json
+evidence/
+screenshots/
+recordings/
+playwright-report/
+test-results/

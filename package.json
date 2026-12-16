@@ -4,6 +4,7 @@
     "ws": "^8.23.2"
   },
   "scripts": {
-    "start": "node network.mjs"
+    "start": "node network.mjs",
+    "lint:evidence": "node scripts/lint-evidence.mjs"
   }
 }
