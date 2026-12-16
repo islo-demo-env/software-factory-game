@@ -1,6 +1,6 @@
 // @ts-check
-/** @typedef {"spec" | "code" | "rework" | "reviewed" | "released"} TicketState */
-/** @typedef {{ state?: TicketState, ready?: boolean, failed?: boolean, returning?: boolean, parts: number[], bugs: number[], done: number[] }} Ticket */
+/** @typedef {import("./game-types.mjs").TicketState} TicketState */
+/** @typedef {import("./game-types.mjs").Ticket} Ticket */
 
 /** Ticket progress is independent of the tile or player carrying it.
  * @param {Ticket} ticket

@@ -11,6 +11,8 @@
     "lint:evidence": "node scripts/lint-evidence.mjs"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "playwright": "^1.66.0",
     "typescript": "^7.0.2"
   }

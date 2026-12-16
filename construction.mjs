@@ -1,5 +1,8 @@
 import { skills, tools } from "./world.mjs";
+/** @typedef {import("./game-types.mjs").Game} Game */
+/** @typedef {import("./game-types.mjs").Tile} Tile */
 
+/** @param {Game} g @param {number} i @returns {string | undefined} */
 export function dock(g, i) {
   let k = tools[i - 91];
   if (
@@ -10,6 +13,7 @@ export function dock(g, i) {
     return;
   return k;
 }
+/** @param {Game} g @param {number} i @returns {boolean} */
 export function free(g, i) {
   let t = g.tiles[i];
   return (
@@ -26,6 +30,7 @@ export function free(g, i) {
   );
 }
 
+/** @param {Tile} t @param {string} k @param {number} d */
 export function lay(t, k, d) {
   if (k === "Cable") t.wire = true;
   else if (k === "Bridge") t.high = d;

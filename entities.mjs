@@ -1,6 +1,10 @@
 import { stationIds } from "./world.mjs";
+/** @typedef {import("./game-types.mjs").Game} Game */
+/** @typedef {import("./game-types.mjs").Ticket} Ticket */
 
+/** @returns {Game} */
 export function fresh() {
+  /** @type {Game} */
   let g = {
     tiles: Array.from({ length: 121 }, () => ({})),
     projections: [],
@@ -18,10 +22,10 @@ export function fresh() {
     log: "Choose a product",
     serial: 0,
   };
-  for (const [k, i] of Object.entries(stationIds))
-    g.tiles[i].k = k;
+  for (const [k, i] of Object.entries(stationIds)) g.tiles[i].k = k;
   return g;
 }
+/** @param {Game} g */
 export function migrate(g) {
   while (g.tiles.length < 121) g.tiles.push({});
   if (g.tiles[stationIds.Repo].k === "Live") {
@@ -34,12 +38,14 @@ export function migrate(g) {
   }
 }
 export const qaOdds = { base: 0.1, perPart: 0.2, cap: 0.85 };
+/** @param {number} complexity @returns {number} */
 export function defectChance(complexity) {
   return Math.max(
     0,
     Math.min(1, qaOdds.cap, qaOdds.base + qaOdds.perPart * complexity),
   );
 }
+/** @param {Game} g @param {string} name @param {number[]} parts @param {Partial<Ticket>} [extra] @returns {Ticket} */
 export function makeTicket(g, name, parts, extra = {}) {
   const chance = defectChance(parts.length),
     roll = g.random?.() ?? Math.random();
@@ -54,6 +60,7 @@ export function makeTicket(g, name, parts, extra = {}) {
     ...extra,
   };
 }
+/** @param {Game} g @returns {Ticket} */
 export function ticket(g) {
   const m = g.app === "Loop",
     n = g.serial++ % 3;

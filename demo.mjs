@@ -1,7 +1,10 @@
 import { fresh, input, tick } from "./simulation.mjs";
 import { plan, walkTo } from "./demo-navigation.mjs";
 import { crewGoal, captions } from "./demo-planning.mjs";
+import { stationIds } from "./world.mjs";
+/** @typedef {import("./game-types.mjs").Game} Game */
 
+/** @param {boolean} [automated] @param {() => number} [random] @returns {Game} */
 export function demo(automated = true, random) {
   const g = fresh();
   if (random) g.random = random;
@@ -18,19 +21,24 @@ export function demo(automated = true, random) {
   return g;
 }
 
+/** @param {Game} g */
 function driveCrew(g) {
   for (const p of g.p) {
     if (p.hold || (g.elapsed ?? 0) % 3 !== p.id) continue;
     const [goal, target] = crewGoal(g, p);
-    const move = goal === "walk" ? walkTo(g, p, target) : plan(g, p, goal, target);
+    const move =
+      goal === "walk" && target != null
+        ? walkTo(g, p, target)
+        : plan(g, p, goal, target);
     if (move) input(g, p, move);
   }
   g.elapsed = (g.elapsed ?? 0) + 1;
 }
+/** @param {Game} g */
 export function play(g) {
-  if (g.version >= 7 && g.clock >= g.restartAt) {
+  if (g.version >= 7 && g.restartAt != null && g.clock >= g.restartAt) {
     const random = g.random;
-    for (const key of Object.keys(g)) delete g[key];
+    for (const key of Object.keys(g)) Reflect.deleteProperty(g, key);
     Object.assign(g, demo(true, random));
     return;
   }
@@ -44,7 +52,7 @@ export function play(g) {
     if (g.lossPause) {
       if (--g.lossPause === 0) {
         const random = g.random;
-        for (const key of Object.keys(g)) delete g[key];
+        for (const key of Object.keys(g)) Reflect.deleteProperty(g, key);
         Object.assign(g, demo(false, random), {
           caption: "Starting over with a new product",
         });
@@ -60,13 +68,13 @@ export function play(g) {
       g.caption = "Zero users · Round lost · Starting over";
     } else if (g.version) {
       // Stage a repository outage. The normal simulation handles churn and the pivot.
-      g.tiles[24].fire ||= 60;
+      g.tiles[stationIds.Repo].fire ||= 60;
       g.caption =
         "Repo breached · Losing users · Hold Space beside Repo to repair";
     } else {
-      g.caption = g.tiles[21].b
+      g.caption = g.tiles[stationIds.QA].b
         ? "Hologram reviewing at QA"
-        : g.tiles[17].b
+        : g.tiles[stationIds.Dev].b
           ? "Hologram coding at Dev"
           : g.tiles[22].b || g.tiles[23].b
             ? "QA passed · Conveyor delivering to Repo"

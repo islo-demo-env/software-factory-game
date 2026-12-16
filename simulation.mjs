@@ -7,8 +7,23 @@
  * gameplay still uses Math.random. Save migration retains legacy flags while
  * ticket-lifecycle.mjs records progress separately from cargo location.
  */
-import { dirs, skills, next, walkNext, kiosks, tools, stationIds } from "./world.mjs";
-import { fresh, migrate, qaOdds, defectChance, makeTicket, ticket } from "./entities.mjs";
+import {
+  dirs,
+  skills,
+  next,
+  walkNext,
+  kiosks,
+  tools,
+  stationIds,
+} from "./world.mjs";
+import {
+  fresh,
+  migrate,
+  qaOdds,
+  defectChance,
+  makeTicket,
+  ticket,
+} from "./entities.mjs";
 import { infect } from "./incidents.mjs";
 import { release } from "./economy.mjs";
 import { dispatchAutomation, stepStationTile } from "./automation.mjs";
@@ -16,8 +31,26 @@ import { routeCargoTile } from "./conveyor.mjs";
 import { stepIncidentTile } from "./incidents.mjs";
 import { stepEconomy } from "./economy.mjs";
 import { dock, free, lay } from "./construction.mjs";
-import { completeDevelopment, rejectTicket, approveTicket, needsDevelopment, needsReview, isReviewed } from "./ticket-lifecycle.mjs";
-const fixedStations = new Set([stationIds.Dev, stationIds.QA, stationIds.Repo, stationIds.DB]);
+import {
+  completeDevelopment,
+  rejectTicket,
+  approveTicket,
+  needsDevelopment,
+  needsReview,
+  isReviewed,
+} from "./ticket-lifecycle.mjs";
+/** @typedef {import("./game-types.mjs").Game} Game */
+/** @typedef {import("./game-types.mjs").Player} Player */
+/** @typedef {import("./game-types.mjs").Tile} Tile */
+/** @typedef {[string, number, string, number?]} ActionContext */
+/** @type {Set<number>} */
+const fixedStations = new Set([
+  stationIds.Dev,
+  stationIds.QA,
+  stationIds.Repo,
+  stationIds.DB,
+]);
+/** @param {Game} g @param {Player} p @param {Tile} t */
 function work(g, p, t) {
   if (t.fire) {
     if (++p.timer >= 25) {
@@ -30,7 +63,7 @@ function work(g, p, t) {
   }
   let b = p.b;
   if (!b || b.dirty) return;
-  let s = b.parts[0] ?? b.bugs.find((x) => p.xp[x] >= b.rank);
+  let s = b.parts[0] ?? b.bugs.find((x) => p.xp[x] >= (b.rank ?? Infinity));
   if (t.k === "Dev" && s != null) {
     if (++p.timer >= Math.ceil(15 / (1 + p.xp[s] * 0.25))) {
       p.timer = 0;
@@ -44,9 +77,10 @@ function work(g, p, t) {
       let found = b.bugs.filter((x) => p.xp[x] >= (b.rank ?? 1));
       const failed = rejectTicket(b, found);
       if (!failed) approveTicket(b);
+      const rank = b.rank;
       g.log = failed
         ? "Review failed • return to Dev"
-        : b.rank > 0 && b.done.some((x) => p.xp[x] < b.rank)
+        : rank != null && rank > 0 && b.done.some((x) => p.xp[x] < rank)
           ? "Low expertise • test before shipping"
           : "Reviewed • Merge at Repo";
     }
@@ -56,6 +90,7 @@ function work(g, p, t) {
   }
 }
 
+/** @param {Game} g @param {Player} p @returns {ActionContext} */
 function context(g, p) {
   let i = p.i,
     t = g.tiles[i],
@@ -131,6 +166,7 @@ function context(g, p) {
   }
   return ["wait", i, "Inbox · Storage left · Meetings right"];
 }
+/** @param {Game} g @param {Player} p */
 function interact(g, p) {
   let [op, n] = context(g, p),
     t = g.tiles[n];
@@ -157,7 +193,7 @@ function interact(g, p) {
       delete p.load;
       break;
     case "route":
-      lay(t, p.load, p.dir);
+      lay(t, p.load ?? "", p.dir);
       if (p.routing) delete p.load;
       p.routing = !!p.load;
       break;
@@ -196,6 +232,7 @@ function interact(g, p) {
       break;
   }
 }
+/** @param {Game} g @param {Player | undefined} p @param {string} a */
 function input(g, p, a) {
   if (!p) return;
   if (!g.app && !/^[0-3]$/.test(a)) {
@@ -249,8 +286,8 @@ function input(g, p, a) {
     }
     if (p.routing) {
       if (n >= 91) return;
-      lay(here, p.load, p.dir);
-      lay(u, p.load, p.dir);
+      lay(here, p.load ?? "", p.dir);
+      lay(u, p.load ?? "", p.dir);
     }
     p.i = n;
     return;
@@ -291,6 +328,7 @@ function input(g, p, a) {
     p.timer = 0;
   }
 }
+/** @param {Game} g */
 function tick(g) {
   if (!g.app) return;
   g.clock++;
@@ -305,7 +343,7 @@ function tick(g) {
     if (p.hold) {
       let action = context(g, p);
       if (action[0] === "meet" || action[0] === "stream") {
-        if (++p.timer >= action[3]) {
+        if (++p.timer >= (action[3] ?? Infinity)) {
           const stream = action[0] === "stream";
           g.bonus = stream
             ? Math.max(10, g.users)
@@ -329,12 +367,15 @@ function tick(g) {
   if (g.clock % 5 === 0)
     T.forEach((tile, index) => {
       stepIncidentTile(g, tile, index);
-      if (!stepStationTile(g, tile, index, agents)) routeCargoTile(g, tile, index);
+      if (!stepStationTile(g, tile, index, agents))
+        routeCargoTile(g, tile, index);
     });
   if (g.clock % 10 === 0) stepEconomy(g);
 }
 
-/** Apply one player action by stable seat ID. Returns false for a missing seat. */
+/** Apply one player action by stable seat ID. Returns false for a missing seat.
+ * @param {Game} game @param {number} playerId @param {string} action
+ */
 export function applyAction(game, playerId, action) {
   const player = game.p.find((seat) => seat.id === playerId);
   if (!player) return false;
@@ -342,10 +383,24 @@ export function applyAction(game, playerId, action) {
   return true;
 }
 
-/** Advance an isolated room by an exact number of 100 ms simulation steps. */
+/** Advance an isolated room by an exact number of 100 ms simulation steps.
+ * @param {Game} game @param {number} [steps] @returns {Game}
+ */
 export function advance(game, steps = 1) {
   for (let step = 0; step < steps; step++) tick(game);
   return game;
 }
 
-export { kiosks, fresh, tick, input, tools, context, dock, migrate, qaOdds, defectChance, walkNext };
+export {
+  kiosks,
+  fresh,
+  tick,
+  input,
+  tools,
+  context,
+  dock,
+  migrate,
+  qaOdds,
+  defectChance,
+  walkNext,
+};

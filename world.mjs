@@ -4,7 +4,9 @@ import { floor, street } from "./world-layout.mjs";
 /** Tile direction order matches the multiplayer wire protocol: right, down, left, up. */
 export const dirs = [1, 13, -1, -13];
 export const skills = ["UI", "Logic", "Auth"];
-export const standardRoute = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+export const standardRoute = new Set([
+  14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+]);
 /** @param {number} i @param {number} d @returns {number} */
 export function next(i, d) {
   let n = i + dirs[d];
@@ -28,9 +30,29 @@ export function walkNext(i, d) {
     ? dest
     : -1;
 }
-export const stationIds = Object.freeze({ Inbox: 14, Dev: 17, QA: 21, Repo: 24, Cloud: 69, DB: 74 });
+export const stationIds = Object.freeze({
+  Inbox: 14,
+  Dev: 17,
+  QA: 21,
+  Repo: 24,
+  Cloud: 69,
+  DB: 74,
+});
+/** @type {Readonly<Record<number, string>>} */
 export const kiosks = Object.freeze({ 44: "Loop", 47: "Till" });
-export const tools = Object.freeze(["Cable", "Belt", "Dev", "Agent", "UI", "Logic", "Auth", "Server", "Bridge", "Reject", "Switch"]);
+export const tools = Object.freeze([
+  "Cable",
+  "Belt",
+  "Dev",
+  "Agent",
+  "UI",
+  "Logic",
+  "Auth",
+  "Server",
+  "Bridge",
+  "Reject",
+  "Switch",
+]);
 /** @param {number} i @returns {number} */
 export function floorX(i) {
   return i < 91 ? (i % 13) - 6 : ((i - 91) % 3) + (i < 106 ? -9 : 7);

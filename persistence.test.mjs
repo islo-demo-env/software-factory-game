@@ -13,6 +13,7 @@ test("legacy room migration preserves layout, incident, and rejected cargo", () 
   old.tiles[20].belt = 0;
   old.tiles[20].b = { name: "Profile", parts: [0], done: [0], bugs: [], failed: true, returning: true, moved: 55 };
   old.tiles[19].upper = { name: "Photos", parts: [], done: [0, 1], bugs: [], ready: true };
+  old.tiles[18].b = { name: "Chat", parts: [], done: [2], bugs: [], failed: true, returning: false };
   const migrated = parseSave(JSON.stringify(old));
   assert.equal(migrated.saveVersion, SAVE_VERSION);
   assert.equal(migrated.tiles[21].k, "QA");
@@ -20,6 +21,7 @@ test("legacy room migration preserves layout, incident, and rejected cargo", () 
   assert.equal(migrated.tiles[24].fire, 17);
   assert.equal(migrated.tiles[20].b.state, "rework");
   assert.equal(migrated.tiles[19].upper.state, "reviewed");
+  assert.equal(migrated.tiles[18].b.state, "code");
   assert.equal(migrated.tiles[20].b.moved, 55);
   assert.equal(migrated.tiles[20].belt, 0);
   assert.deepEqual(parseSave(serializeSave(migrated)), migrated);

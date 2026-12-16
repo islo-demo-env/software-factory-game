@@ -9,5 +9,11 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["ticket-lifecycle.mjs", "world.mjs", "world-layout.mjs", "demo-planning.mjs"]
+  "include": ["*.mjs"],
+  "exclude": [
+    "*.test.mjs",
+    "client-*.mjs",
+    "browser.check.mjs",
+    "player-labels.mjs"
+  ]
 }
