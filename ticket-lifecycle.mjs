@@ -7,7 +7,30 @@
  * @returns {TicketState}
  */
 export function ticketState(ticket) {
-  return ticket.state ?? (ticket.ready ? "reviewed" : ticket.failed ? "rework" : ticket.parts.length ? "spec" : "code");
+  if (ticket.state) return ticket.state;
+  if (ticket.ready) return "reviewed";
+  if (!ticket.parts.length) return "code";
+  return ticket.failed || ticket.returning ? "rework" : "spec";
+}
+
+/** @param {Ticket} ticket @returns {boolean} */
+export function needsDevelopment(ticket) {
+  return ticketState(ticket) === "spec" || ticketState(ticket) === "rework";
+}
+
+/** @param {Ticket} ticket @returns {boolean} */
+export function needsReview(ticket) {
+  return ticketState(ticket) === "code";
+}
+
+/** @param {Ticket} ticket @returns {boolean} */
+export function isReturning(ticket) {
+  return ticketState(ticket) === "rework";
+}
+
+/** @param {Ticket} ticket @returns {boolean} */
+export function isReviewed(ticket) {
+  return ticketState(ticket) === "reviewed";
 }
 
 /** @param {Ticket} ticket @param {number} skill @param {boolean} [fromParts] */

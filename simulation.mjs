@@ -16,7 +16,7 @@ import { routeCargoTile } from "./conveyor.mjs";
 import { stepIncidentTile } from "./incidents.mjs";
 import { stepEconomy } from "./economy.mjs";
 import { dock, free, lay } from "./construction.mjs";
-import { completeDevelopment, rejectTicket, approveTicket, markReleased } from "./ticket-lifecycle.mjs";
+import { completeDevelopment, rejectTicket, approveTicket, needsDevelopment, needsReview, isReviewed } from "./ticket-lifecycle.mjs";
 const fixedStations = new Set([stationIds.Dev, stationIds.QA, stationIds.Repo, stationIds.DB]);
 function work(g, p, t) {
   if (t.fire) {
@@ -38,7 +38,7 @@ function work(g, p, t) {
       p.xp[s]++;
       g.log = skills[s] + " complete • " + b.name;
     }
-  } else if (t.k === "QA" && !b.parts.length) {
+  } else if (t.k === "QA" && needsReview(b)) {
     if (++p.timer >= 10) {
       p.timer = 0;
       let found = b.bugs.filter((x) => p.xp[x] >= (b.rank ?? 1));
@@ -50,7 +50,7 @@ function work(g, p, t) {
           ? "Low expertise • test before shipping"
           : "Reviewed • Merge at Repo";
     }
-  } else if (t.k === "Repo" && b.ready && !g.tiles[stationIds.DB].fire) {
+  } else if (t.k === "Repo" && isReviewed(b) && !g.tiles[stationIds.DB].fire) {
     release(g, b);
     delete p.b;
   }
@@ -97,9 +97,9 @@ function context(g, p) {
   if (b) {
     let goal = b.dirty
       ? "DB"
-      : b.parts.length
+      : needsDevelopment(b)
         ? "Dev"
-        : !b.ready
+        : needsReview(b)
           ? "QA"
           : g.tiles[stationIds.DB].fire
             ? "DB"

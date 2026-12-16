@@ -1,6 +1,6 @@
 import { skills, standardRoute, stationIds } from "./world.mjs";
 import { ticket } from "./entities.mjs";
-import { completeDevelopment, rejectTicket, approveTicket } from "./ticket-lifecycle.mjs";
+import { completeDevelopment, rejectTicket, approveTicket, needsDevelopment, needsReview, isReviewed } from "./ticket-lifecycle.mjs";
 import { release } from "./economy.mjs";
 
 export function dispatchAutomation(g) {
@@ -15,9 +15,9 @@ export function dispatchAutomation(g) {
   const jobs = [
     ...stations("QA").filter((i) => {
       const b = T[i].b;
-      return b && !b.ready && !b.dirty && !b.parts.length;
+      return b && needsReview(b) && !b.dirty;
     }),
-    ...stations("Dev").filter((i) => T[i].b?.parts.length && !T[i].b.dirty),
+    ...stations("Dev").filter((i) => T[i].b && needsDevelopment(T[i].b) && !T[i].b.dirty),
   ];
   const agents = pads.length;
   const previous = g.projections || [];
@@ -86,7 +86,7 @@ export function stepStationTile(g, t, i, agents) {
           g.log = skills[s] + " test rejected " + b.name + " • Return to Dev";
         }
 
-        if (t.k === "Repo" && b.ready && !T[stationIds.DB].fire) {
+        if (t.k === "Repo" && isReviewed(b) && !T[stationIds.DB].fire) {
           release(g, b);
           delete t.b;
           return true;

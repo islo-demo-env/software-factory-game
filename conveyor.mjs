@@ -1,5 +1,6 @@
 import { dirs, skills, next } from "./world.mjs";
 import { infect } from "./incidents.mjs";
+import { needsDevelopment, isReturning, isReviewed } from "./ticket-lifecycle.mjs";
 
 function deliver(g, t, b) {
   if (t.b || t.fire) return false;
@@ -16,22 +17,22 @@ export function routeCargoTile(g, t, i) {
         let high = slot === "upper" || t.lift;
         let dir = high
           ? t.high
-          : item.returning && t.reject != null
+          : isReturning(item) && t.reject != null
             ? t.reject
-            : item.returning && t.belt != null
+            : isReturning(item) && t.belt != null
               ? (t.belt + 2) % 4
               : t.belt;
         if (t.k) {
           if (
             t.fire ||
             t.k === "Repo" ||
-            (t.k === "Dev" && item.parts.length) ||
-            (t.k === "QA" && !item.ready && !item.returning) ||
+            (t.k === "Dev" && needsDevelopment(item)) ||
+            (t.k === "QA" && !isReviewed(item) && !isReturning(item)) ||
             (skills.includes(t.k) && !g.cpu[1])
           )
             continue;
           dir =
-            item.returning && t.k !== "Dev"
+            isReturning(item) && t.k !== "Dev"
               ? (t.reject ??
                 dirs.findIndex(
                   (_, j) => T[next(i, j)]?.belt === (j + 2) % 4,
@@ -45,8 +46,8 @@ export function routeCargoTile(g, t, i) {
           n.upper = item;
         } else if (
           n.k === "Agent" ||
-          (n.k === "QA" && item.parts.length) ||
-          (n.k === "Repo" && !item.ready) ||
+          (n.k === "QA" && needsDevelopment(item)) ||
+          (n.k === "Repo" && !isReviewed(item)) ||
           !deliver(g, n, item)
         )
           continue;
