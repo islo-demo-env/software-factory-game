@@ -175,11 +175,13 @@ function updateActor(p, c, x, z, target) {
 const ticketColor = (b) =>
   b.dirty
     ? 0xff3040
-    : b.parts.length
-      ? 0xffc340
-      : b.ready
-        ? 0x42ff91
-        : 0x549aff;
+    : b.failed
+      ? 0xff704d
+      : b.parts.length
+        ? 0xffc340
+        : b.ready
+          ? 0x42ff91
+          : 0x549aff;
 const holograms = [];
 const glow = (color, opacity) =>
   new T.MeshBasicMaterial({
@@ -855,7 +857,7 @@ function draw() {
       label(x, 1.34, z, t.k, t.fire ? "#ff6969" : "#fff");
     }
     for (const item of [t.b, t.upper])
-      if (item)
+      if (item) {
         box(
           x,
           item === t.upper ? 1 : t.k ? 1.04 : 0.26,
@@ -865,6 +867,16 @@ function draw() {
           0.36,
           ticketColor(item),
         );
+        if (item.failed)
+          label(
+            x,
+            item === t.upper ? 1.22 : t.k ? 1.29 : 0.48,
+            z + 0.2,
+            "REJECTED",
+            "#ffddd0",
+            0.73,
+          );
+      }
     if (t.fire)
       label(x, 0.6, z + 0.35, "! " + Math.ceil(t.fire / 10), "#ff7080", 0.7);
   });
@@ -1011,7 +1023,7 @@ function drawDeck() {
       (p.load || g.actions[i][2]) +
       " · " +
       (p.b
-        ? (p.b.dirty ? "⚠ " : "") +
+        ? (p.b.dirty ? "⚠ " : p.b.failed ? "REJECTED " : "") +
           p.b.name +
           " " +
           (p.b.parts.map((x) => ["UI", "Logic", "Auth"][x]).join("+") ||
@@ -1027,6 +1039,9 @@ function drawDeck() {
     "   ·   " +
     (g.faults || 0) +
     " bugs";
+  const rejected =
+    g.p.some((p) => p.b?.failed) ||
+    g.tiles.some((t) => t.b?.failed || t.upper?.failed);
   const message =
     notice ||
     (watching
@@ -1037,6 +1052,8 @@ function drawDeck() {
           : "Walk beside Loop or Till and press Space"
         : g.p.some((p) => p.routing && g.local.includes(p.id))
           ? "Walk your route · Space to finish"
+          : rejected
+            ? "REJECTED • Return ticket to Dev, then recheck at QA"
           : g.version
             ? g.log
             : "Inbox → Dev → QA → Repo (Merge)");

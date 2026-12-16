@@ -24,7 +24,8 @@ export const server = http.createServer((req, res) => {
   );
 });
 const dirs = [1, 13, -1, -13],
-  skills = ["UI", "Logic", "Auth"];
+  skills = ["UI", "Logic", "Auth"],
+  standardRoute = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
 function next(i, d) {
   let n = i + dirs[d];
   return n >= 0 && n < 91 && Math.abs((n % 13) - (i % 13)) <= 1 ? n : -1;
@@ -86,17 +87,43 @@ export function migrate(g) {
     }
   }
 }
-function ticket(g) {
-  let m = g.app === "Loop",
-    n = g.serial++ % 3;
+export const qaOdds = { base: 0.1, perPart: 0.2, cap: 0.85 };
+export function defectChance(complexity) {
+  return Math.max(
+    0,
+    Math.min(1, qaOdds.cap, qaOdds.base + qaOdds.perPart * complexity),
+  );
+}
+function makeTicket(g, name, parts, extra = {}) {
+  const chance = defectChance(parts.length),
+    roll = g.random?.() ?? Math.random();
   return {
-    name: (m ? ["Profile", "Photos", "Chat"] : ["Cart", "Checkout", "Refund"])[
-      n
-    ],
-    parts: (m ? [[0], [0, 1], [2, 0]] : [[1], [2, 1], [1, 2]])[n],
-    bugs: [],
+    name,
+    parts: [...parts],
+    complexity: parts.length,
+    bugs:
+      roll < chance ? [parts[Math.floor((roll / chance) * parts.length)]] : [],
     done: [],
+    ...extra,
   };
+}
+function ticket(g) {
+  const m = g.app === "Loop",
+    n = g.serial++ % 3;
+  return makeTicket(
+    g,
+    (m ? ["Profile", "Photos", "Chat"] : ["Cart", "Checkout", "Refund"])[n],
+    (m ? [[0], [0, 1], [2, 0]] : [[1], [2, 1], [1, 2]])[n],
+  );
+}
+function reject(b, found) {
+  if (!found.length) return false;
+  b.parts.push(...new Set(found));
+  b.bugs = b.bugs.filter((x) => !found.includes(x));
+  b.ready = false;
+  b.failed = true;
+  b.returning = true;
+  return true;
 }
 function infect(g, t) {
   if (!t.fire) {
@@ -146,6 +173,7 @@ function work(g, p, t) {
       p.timer = 0;
       if (b.parts.length) b.parts.shift();
       else b.bugs.splice(b.bugs.indexOf(s), 1);
+      if (!b.parts.length) b.returning = false;
       p.xp[s]++;
       b.done.push(s);
       g.log = skills[s] + " complete • " + b.name;
@@ -153,11 +181,14 @@ function work(g, p, t) {
   } else if (t.k === "QA" && !b.parts.length) {
     if (++p.timer >= 10) {
       p.timer = 0;
-      let found = b.bugs.filter((x) => p.xp[x] >= b.rank);
-      b.parts.push(...found);
-      b.bugs = b.bugs.filter((x) => !found.includes(x));
-      b.ready = !found.length;
-      g.log = found.length
+      let found = b.bugs.filter((x) => p.xp[x] >= (b.rank ?? 1));
+      const failed = reject(b, found);
+      if (!failed) {
+        b.ready = true;
+        b.failed = false;
+        b.returning = false;
+      }
+      g.log = failed
         ? "Review failed • return to Dev"
         : b.rank > 0 && b.done.some((x) => p.xp[x] < b.rank)
           ? "Low expertise • test before shipping"
@@ -424,13 +455,7 @@ function input(g, p, a) {
       delete u.b;
     } else if (!p.b && t?.k === "Inbox")
       p.b = g.faults
-        ? {
-            name: "Patch",
-            parts: [g.app === "Loop" ? 0 : 1],
-            fix: true,
-            bugs: [],
-            done: [],
-          }
+        ? makeTicket(g, "Patch", [g.app === "Loop" ? 0 : 1], { fix: true })
         : ticket(g);
     else if (p.b && !here.b) {
       here.b = p.b;
@@ -544,6 +569,9 @@ function tick(g) {
         !b &&
         g.projections.length &&
         !t.fire &&
+        !T.some(
+          (u, j) => j !== i && standardRoute.has(j) && (u.b || u.upper),
+        ) &&
         g.clock % 40 === 0
       )
         t.b = ticket(g);
@@ -554,22 +582,25 @@ function tick(g) {
           if (worker.review) {
             // Each detectable defect needs another pass. Higher ranks still need specialist tests.
             if (b.bugs.length && g.cpu[1] >= (b.rank ?? 1)) {
-              b.bugs.shift();
-              g.log = "QA corrected a defect • Rechecking";
-            } else b.ready = true;
+              reject(b, [...b.bugs]);
+              g.log = "QA rejected " + b.name + " • Return to Dev";
+            } else {
+              b.ready = true;
+              b.failed = false;
+              b.returning = false;
+              g.log = "Reviewed • " + b.name;
+            }
           } else {
             let s = b.parts.shift();
             b.done.push(s);
             b.rank = 1 + ((agents - 1) % 3);
-            if (Math.random() < Math.min(0.85, 0.25 + agents * 0.1))
-              b.bugs.push(s);
+            if (!b.parts.length) b.returning = false;
           }
         }
         let s = skills.indexOf(t.k);
         if (s >= 0 && g.cpu[1] && b.bugs.includes(s)) {
-          b.bugs = b.bugs.filter((x) => x !== s);
-          b.parts.push(s);
-          b.ready = false;
+          reject(b, [s]);
+          g.log = skills[s] + " test rejected " + b.name + " • Return to Dev";
         }
 
         if (t.k === "Repo" && b.ready && !T[74].fire) {
@@ -584,19 +615,27 @@ function tick(g) {
         let high = slot === "upper" || t.lift;
         let dir = high
           ? t.high
-          : item.parts.length && t.reject != null
+          : item.returning && t.reject != null
             ? t.reject
-            : t.belt;
+            : item.returning && t.belt != null
+              ? (t.belt + 2) % 4
+              : t.belt;
         if (t.k) {
           if (
             t.fire ||
             t.k === "Repo" ||
             (t.k === "Dev" && item.parts.length) ||
-            (t.k === "QA" && !item.ready) ||
+            (t.k === "QA" && !item.ready && !item.returning) ||
             (skills.includes(t.k) && !g.cpu[1])
           )
             continue;
-          dir = dirs.findIndex((_, j) => T[next(i, j)]?.belt === j);
+          dir =
+            item.returning && t.k !== "Dev"
+              ? (t.reject ??
+                dirs.findIndex(
+                  (_, j) => T[next(i, j)]?.belt === (j + 2) % 4,
+                ))
+              : dirs.findIndex((_, j) => T[next(i, j)]?.belt === j);
         }
         let n = T[next(i, dir)];
         if (!n || n.fire) continue;
