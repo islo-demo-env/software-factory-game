@@ -1,6 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { floor, street } from "./world-layout.mjs";
+import { floorX, floorZ, next, walkNext, stationIds, kiosks, tools } from "./world.mjs";
+import { fresh, makeTicket } from "./entities.mjs";
+
+test("shared map and factories retain original tile IDs", () => {
+  const game = fresh();
+  for (const [name, tile] of Object.entries(stationIds))
+    assert.equal(game.tiles[tile].k, name);
+  assert.deepEqual(kiosks, { 44: "Loop", 47: "Till" });
+  assert.equal(tools.length, 11);
+  assert.deepEqual([floorX(14), floorZ(14)], [-5, -2]);
+  assert.equal(next(12, 0), -1);
+  assert.equal(walkNext(39, 2), 99);
+  assert.equal(walkNext(99, 0), 39);
+  game.random = () => 0;
+  assert.deepEqual(makeTicket(game, "Spec", [0]).bugs, [0]);
+});
 
 test("the factory and side rooms rest on the sidewalk", () => {
   const pavement = street.y + street.sidewalkCenterY + street.sidewalkThickness / 2;

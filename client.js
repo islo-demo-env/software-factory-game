@@ -1,5 +1,5 @@
 import * as T from "./three.module.js";
-import { floor, street } from "./world-layout.mjs";
+import { floor, street, floorX, floorZ } from "./world.mjs";
 import { HAT_PARTS, hatForPlayer } from "./hats.mjs";
 import { PLAYER_TAG_WIDTH, PLAYER_PROMPT_WIDTH, playerLabelHeights } from "./player-labels.mjs";
 if (!location.hash) location.hash = Math.random().toString(36).slice(2, 12);
@@ -681,12 +681,6 @@ function dashboards() {
   );
 }
 
-function floorX(i) {
-  return i < 91 ? (i % 13) - 6 : ((i - 91) % 3) + (i < 106 ? -9 : 7);
-}
-function floorZ(i) {
-  return i < 91 ? Math.floor(i / 13) - 3 : Math.floor(((i - 91) % 15) / 3) - 2;
-}
 // Raised five-row lettering on a steel backplate.
 const glyphs = {
   S: [7, 4, 7, 1, 7],

@@ -1,3 +1,5 @@
+import { dirs, skills, standardRoute, next, walkNext, kiosks, tools } from "./world.mjs";
+import { fresh, migrate, qaOdds, defectChance, makeTicket, ticket } from "./entities.mjs";
 import http from "node:http";
 import fs from "node:fs";
 
@@ -12,6 +14,7 @@ export const server = http.createServer((req, res) => {
       "hats.mjs",
       "player-labels.mjs",
       "world-layout.mjs",
+      "world.mjs",
     ].includes(name)
   )
     return res.writeHead(404).end();
@@ -25,99 +28,6 @@ export const server = http.createServer((req, res) => {
     ),
   );
 });
-const dirs = [1, 13, -1, -13],
-  skills = ["UI", "Logic", "Auth"],
-  standardRoute = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
-function next(i, d) {
-  let n = i + dirs[d];
-  return n >= 0 && n < 91 && Math.abs((n % 13) - (i % 13)) <= 1 ? n : -1;
-}
-// Keep original tile IDs so existing factories retain their layout.
-export function walkNext(i, d) {
-  if (i === 39 && d === 2) return 99;
-  if (i === 51 && d === 0) return 112;
-  if (i < 91) return next(i, d);
-  if (i === 99 && d === 0) return 39;
-  if (i === 112 && d === 2) return 51;
-  const local = (i - 91) % 15,
-    n = local + [1, 3, -1, -3][d];
-  const dest = i - local + n;
-  return n >= 0 &&
-    n < 15 &&
-    Math.abs((n % 3) - (local % 3)) <= 1 &&
-    ![106, 107, 108, 109, 111, 118, 119, 120].includes(dest)
-    ? dest
-    : -1;
-}
-function fresh() {
-  let g = {
-    tiles: Array.from({ length: 121 }, () => ({})),
-    projections: [],
-    p: [],
-    users: 1,
-    bonus: 0,
-    remaining: 0,
-    cooldown: 0,
-    peak: 1,
-    version: 0,
-    clock: 0,
-    cpu: [1, 1, 2],
-    credits: 0,
-    level: 0,
-    log: "Choose a product",
-    serial: 0,
-  };
-  for (let [i, k] of [
-    [14, "Inbox"],
-    [17, "Dev"],
-    [21, "QA"],
-    [24, "Repo"],
-    [69, "Cloud"],
-    [74, "DB"],
-  ])
-    g.tiles[i].k = k;
-  return g;
-}
-export function migrate(g) {
-  while (g.tiles.length < 121) g.tiles.push({});
-  if (g.tiles[24].k === "Live") {
-    g.tiles[21].k = "QA";
-    g.tiles[24].k = "Repo";
-    if (g.tiles[21].fire && !g.tiles[24].fire) {
-      g.tiles[24].fire = g.tiles[21].fire;
-      delete g.tiles[21].fire;
-    }
-  }
-}
-export const qaOdds = { base: 0.1, perPart: 0.2, cap: 0.85 };
-export function defectChance(complexity) {
-  return Math.max(
-    0,
-    Math.min(1, qaOdds.cap, qaOdds.base + qaOdds.perPart * complexity),
-  );
-}
-function makeTicket(g, name, parts, extra = {}) {
-  const chance = defectChance(parts.length),
-    roll = g.random?.() ?? Math.random();
-  return {
-    name,
-    parts: [...parts],
-    complexity: parts.length,
-    bugs:
-      roll < chance ? [parts[Math.floor((roll / chance) * parts.length)]] : [],
-    done: [],
-    ...extra,
-  };
-}
-function ticket(g) {
-  const m = g.app === "Loop",
-    n = g.serial++ % 3;
-  return makeTicket(
-    g,
-    (m ? ["Profile", "Photos", "Chat"] : ["Cart", "Checkout", "Refund"])[n],
-    (m ? [[0], [0, 1], [2, 0]] : [[1], [2, 1], [1, 2]])[n],
-  );
-}
 function reject(b, found) {
   if (!found.length) return false;
   b.parts.push(...new Set(found));
@@ -202,19 +112,6 @@ function work(g, p, t) {
   }
 }
 
-const tools = [
-  "Cable",
-  "Belt",
-  "Dev",
-  "Agent",
-  "UI",
-  "Logic",
-  "Auth",
-  "Server",
-  "Bridge",
-  "Reject",
-  "Switch",
-];
 function dock(g, i) {
   let k = tools[i - 91];
   if (
@@ -240,7 +137,6 @@ function free(g, i) {
     !g.p.some((q) => q.i === i)
   );
 }
-const kiosks = { 44: "Loop", 47: "Till" };
 function context(g, p) {
   let i = p.i,
     t = g.tiles[i],
@@ -690,4 +586,4 @@ function tick(g) {
   }
 }
 
-export { kiosks, fresh, tick, input, tools, context, dock };
+export { kiosks, fresh, tick, input, tools, context, dock, migrate, qaOdds, defectChance, walkNext };
