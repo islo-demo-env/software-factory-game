@@ -1,4 +1,6 @@
-import { fresh, walkNext, context, input, tick, kiosks } from "./simulation.mjs";
+import { fresh, input, tick } from "./simulation.mjs";
+import { plan, walkTo } from "./demo-navigation.mjs";
+import { crewGoal, captions } from "./demo-planning.mjs";
 
 export function demo(automated = true, random) {
   const g = fresh();
@@ -16,56 +18,6 @@ export function demo(automated = true, random) {
   return g;
 }
 
-// Search for a tile where the ordinary interaction button performs our goal.
-function plan(g, p, goal, target) {
-  const seen = new Set([p.i]),
-    queue = [[p.i, null]];
-  for (const [i, first] of queue) {
-    const action = context(g, { ...p, i });
-    if (action[0] === goal && (target == null || action[1] === target))
-      return first ?? "use";
-    for (let d = 0; d < 4; d++) {
-      const n = walkNext(i, d);
-      if (n < 0 || seen.has(n) || g.tiles[n].k || (!g.app && kiosks[n]))
-        continue;
-      seen.add(n);
-      queue.push([n, first ?? String(d)]);
-    }
-  }
-}
-function walkTo(g, p, target) {
-  if (p.i === target) return;
-  const seen = new Set([p.i]), queue = [[p.i, null]];
-  for (const [i, first] of queue) {
-    for (let d = 0; d < 4; d++) {
-      const n = walkNext(i, d);
-      if (n < 0 || seen.has(n) || g.tiles[n].k || (!g.app && kiosks[n]))
-        continue;
-      if (n === target) return first ?? String(d);
-      seen.add(n);
-      queue.push([n, first ?? String(d)]);
-    }
-  }
-}
-const handoff = 32;
-const receiver = 33;
-function crewGoal(g, p) {
-  if (!g.app) return p.id === 0 ? ["launch"] : ["walk", receiver];
-  if (p.id === 0) {
-    if (p.b?.dirty) return ["discard", 74];
-    if (p.b?.parts.length) return ["code", 17];
-    if (p.b) return ["drop", handoff];
-    return g.tiles[handoff].b ? ["walk", 27] : ["take", 14];
-  }
-  if (!g.cooldown && !p.b && (g.version === 2 || (g.automated && !g.bonus)))
-    return ["stream", 116];
-  if (!g.automated && g.tiles[24].fire) return ["repair", 24];
-  if (p.b?.dirty) return ["discard", 74];
-  if (p.b?.ready) return ["merge", 24];
-  if (p.b?.parts.length) return ["code", 17];
-  if (p.b) return ["review", 21];
-  return g.tiles[handoff].b ? ["take", handoff] : ["walk", receiver];
-}
 function driveCrew(g) {
   for (const p of g.p) {
     if (p.hold || (g.elapsed ?? 0) % 3 !== p.id) continue;
@@ -75,15 +27,6 @@ function driveCrew(g) {
   }
   g.elapsed = (g.elapsed ?? 0) + 1;
 }
-const captions = {
-  launch: "Choosing an app",
-  take: "Picking up a ticket",
-  code: "Coding at Dev",
-  review: "Reviewing at QA",
-  merge: "Merging at Repo to go live",
-  repair: "Restoring the repository",
-  stream: "Livestreaming to attract users",
-};
 export function play(g) {
   if (g.version >= 7 && g.clock >= g.restartAt) {
     const random = g.random;
