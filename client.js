@@ -1,6 +1,7 @@
 import * as T from "./three.module.js";
 import { floor, street } from "./world-layout.mjs";
-import { HAT_PARTS, PLAYER_TAG_Y, PLAYER_PROMPT_Y, hatForPlayer } from "./hats.mjs";
+import { HAT_PARTS, hatForPlayer } from "./hats.mjs";
+import { PLAYER_TAG_WIDTH, PLAYER_PROMPT_WIDTH, playerLabelHeights } from "./player-labels.mjs";
 if (!location.hash) location.hash = Math.random().toString(36).slice(2, 12);
 const watching = new URLSearchParams(location.search).has("demo");
 const ws = new WebSocket(
@@ -25,6 +26,7 @@ onresize = () => {
   cam.position.set(0, distance * 0.72, distance * 0.694);
   cam.lookAt(0, 0, 0.15);
   cam.updateProjectionMatrix();
+  cam.updateMatrixWorld();
   r.setSize(innerWidth, innerHeight);
 };
 onresize();
@@ -106,10 +108,13 @@ const yaw = [Math.PI / 2, 0, -Math.PI / 2, Math.PI];
 function addHat(style, outfit) {
   const shapes = { sphere: ball, cylinder: drum, taper: hatTaper, flare: hatFlare, cone: hatCone, box: geo };
   const palette = { main: outfit, trim: dark, light: ivory };
+  const meshes = [];
   for (const { shape, x, y, z, w, h, d, color } of HAT_PARTS[style]) {
     const m = box(x, y, z, w, h, d, palette[color]);
     m.geometry = shapes[shape];
+    meshes.push(m);
   }
+  return meshes;
 }
 function person(c, p) {
   const x = 0,
@@ -158,12 +163,12 @@ function person(c, p) {
   oval(x, 0.92, z + 0.277, 0.08, 0.071, 0.064, skin);
   oval(x, 0.857, z + 0.253, 0.091, 0.027, 0.024, hair);
   oval(x - 0.11, 1.188, z + 0.17, 0.42, 0.2, 0.24, hair).rotation.z = 0.32;
-  addHat(p.hat ?? hatForPlayer(location.hash.slice(1), p.id), c);
+  const hats = addHat(p.hat ?? hatForPlayer(location.hash.slice(1), p.id), c);
   box(x, 0.6, z + 0.17, 0.055, 0.22, 0.022, dark);
   box(x + 0.084, 0.587, z + 0.16, 0.093, 0.087, 0.03, ivory);
   if (p.b) box(x, 0.5, z + 0.28, 0.39, 0.26, 0.065, ticketColor(p.b));
   modelParent = group;
-  return { root, body, limbs };
+  return { root, body, limbs, hats };
 }
 
 function updateActor(p, c, x, z, target) {
@@ -302,14 +307,16 @@ function animate(now) {
       Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 22));
     a.root.position.set(a.x, 0, a.z);
     a.marker?.position.lerp(a.goal, 1 - Math.exp(-dt * 22));
-    for (const sprite of [a.tag, a.prompt])
-      if (sprite) sprite.position.set(a.x, sprite.position.y, a.z);
     a.root.rotation.y = a.angle;
     a.phase += step * 6;
     a.stride += (Number(distance > 0.01) - a.stride) * (1 - Math.exp(-dt * 24));
     const gait = Math.sin(a.phase) * a.stride;
     a.body.position.y = 0.045 * Math.abs(gait);
     a.body.rotation.x = a.p.hold ? 0.12 : 0.05 * a.stride;
+    a.root.updateMatrixWorld(true);
+    const { tagY, promptY } = playerLabelHeights(cam, a.hats, a.x, a.z);
+    a.tag?.position.set(a.x, tagY, a.z);
+    a.prompt?.position.set(a.x, promptY, a.z);
     for (const { arm, leg, a: side } of a.limbs) {
       leg.rotation.x = side * gait * 0.62;
       arm.rotation.x = a.p.hold
@@ -950,22 +957,22 @@ function draw() {
       }
       actor.prompt = label(
         x,
-        PLAYER_PROMPT_Y,
+        0,
         z,
         watching
           ? "AI · " + hint
           : ["Space", "Enter", "U", "7"][seat] + " · " + hint,
         c,
-        2.35,
+        PLAYER_PROMPT_WIDTH,
       );
     } else actor.marker = null;
     actor.tag = label(
       x,
-      PLAYER_TAG_Y,
+      0,
       z,
       "P" + (p.id + 1) + (p.hold ? " " + p.timer : ""),
       c,
-      0.86,
+      PLAYER_TAG_WIDTH,
     );
   }
   if (blackout)
@@ -1218,7 +1225,7 @@ onkeydown = onkeyup = key;
 // Compare served sources so save files and ordinary game ticks never reload the room.
 async function previewSource() {
   const files = await Promise.all(
-    ["/", "/client.js", "/world-layout.mjs", "/hats.mjs"].map(async (path) => {
+    ["/", "/client.js", "/world-layout.mjs", "/hats.mjs", "/player-labels.mjs"].map(async (path) => {
       const response = await fetch(path, { cache: "no-store" });
       if (!response.ok) throw new Error("Preview unavailable");
       return response.text();

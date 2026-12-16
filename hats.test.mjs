@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  HAT_NAMES, HAT_PARTS, HAT_TOP, PLAYER_TAG_Y, PLAYER_PROMPT_Y,
+  HAT_NAMES, HAT_PARTS,
   hatForPlayer,
 } from "./hats.mjs";
+import * as T from "three";
+import {
+  PLAYER_TAG_HEIGHT, PLAYER_PROMPT_HEIGHT,
+  projectedHatTop, projectedSpriteBounds, playerLabelHeights,
+} from "./player-labels.mjs";
 
 test("ten named hats have distinct modeled silhouettes", () => {
   assert.equal(HAT_NAMES.length, 10);
@@ -39,14 +44,55 @@ test("room assignments are stable, shared, varied and distinct across seats", ()
   assert.equal(styles.size, 10);
 });
 
-test("player labels clear every hat and one another", () => {
-  const tallestPart = Math.max(...HAT_PARTS.flatMap((parts) =>
-    parts.map(({ y, h }) => y + h / 2),
-  ));
-  assert.equal(HAT_TOP, tallestPart);
-  // Sprite heights follow the width ratios in client.js's label function.
-  const tagHalfHeight = 0.86 * 0.29 / 2;
-  const promptHalfHeight = 2.35 * 0.22 / 2;
-  assert.ok(PLAYER_TAG_Y - tagHalfHeight > HAT_TOP + 0.05);
-  assert.ok(PLAYER_PROMPT_Y - promptHalfHeight > PLAYER_TAG_Y + tagHalfHeight + 0.05);
+test("player sprites clear projected hat silhouettes through the gameplay camera", () => {
+  const shapes = {
+    sphere: new T.SphereGeometry(0.5, 20, 14),
+    cylinder: new T.CylinderGeometry(0.5, 0.5, 1, 24),
+    taper: new T.CylinderGeometry(0.38, 0.5, 1, 20),
+    flare: new T.CylinderGeometry(0.32, 0.5, 1, 20),
+    cone: new T.CylinderGeometry(0, 0.5, 1, 20),
+    box: new T.BoxGeometry(),
+  };
+  const camera = new T.PerspectiveCamera(38, 1, 0.1, 100);
+  for (const aspect of [0.7, 1.7]) {
+    camera.aspect = aspect;
+    const distance = Math.max(16.5, 30 / aspect + 2.8);
+    camera.position.set(0, distance * 0.72, distance * 0.694);
+    camera.lookAt(0, 0, 0.15);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    for (const [style, parts] of HAT_PARTS.entries()) {
+      const root = new T.Group();
+      const body = new T.Group();
+      root.add(body);
+      const hats = parts.map(({ shape, x, y, z, w, h, d }) => {
+        const mesh = new T.Mesh(shapes[shape]);
+        mesh.position.set(x, y, z);
+        mesh.scale.set(w, h, d);
+        body.add(mesh);
+        return mesh;
+      });
+      for (const x of [-9, 0, 8])
+        for (const z of [-3, 0, 3])
+          for (const angle of [0, Math.PI / 2, Math.PI])
+            for (const tilt of [0, 0.12]) {
+              root.position.set(x, 0, z);
+              root.rotation.y = angle;
+              body.position.y = tilt ? 0.045 : 0;
+              body.rotation.x = tilt;
+              root.updateMatrixWorld(true);
+              const hatTop = projectedHatTop(camera, hats);
+              const { tagY, promptY } = playerLabelHeights(camera, hats, x, z);
+              const tag = projectedSpriteBounds(camera, x, tagY, z, PLAYER_TAG_HEIGHT);
+              const prompt = projectedSpriteBounds(camera, x, promptY, z, PLAYER_PROMPT_HEIGHT);
+              assert.ok(tag.bottom > hatTop + 0.019, `hat ${style} at ${x},${z}`);
+              assert.ok(prompt.bottom > tag.top + 0.019, `prompt for hat ${style}`);
+              if (style === 3 && x === 0 && z === 0 && angle === 0 && tilt === 0)
+                assert.ok(
+                  projectedSpriteBounds(camera, x, 1.965, z, PLAYER_TAG_HEIGHT).bottom < hatTop,
+                  "the previous world-height-only label overlaps the rear top-hat crown",
+                );
+            }
+    }
+  }
 });
