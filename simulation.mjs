@@ -7,7 +7,7 @@
  * gameplay still uses Math.random. Save migration retains legacy flags while
  * ticket-lifecycle.mjs records progress separately from cargo location.
  */
-import { dirs, skills, next, walkNext, kiosks, tools } from "./world.mjs";
+import { dirs, skills, next, walkNext, kiosks, tools, stationIds } from "./world.mjs";
 import { fresh, migrate, qaOdds, defectChance, makeTicket, ticket } from "./entities.mjs";
 import { infect } from "./incidents.mjs";
 import { release } from "./economy.mjs";
@@ -17,6 +17,7 @@ import { stepIncidentTile } from "./incidents.mjs";
 import { stepEconomy } from "./economy.mjs";
 import { dock, free, lay } from "./construction.mjs";
 import { completeDevelopment, rejectTicket, approveTicket, markReleased } from "./ticket-lifecycle.mjs";
+const fixedStations = new Set([stationIds.Dev, stationIds.QA, stationIds.Repo, stationIds.DB]);
 function work(g, p, t) {
   if (t.fire) {
     if (++p.timer >= 25) {
@@ -49,7 +50,7 @@ function work(g, p, t) {
           ? "Low expertise • test before shipping"
           : "Reviewed • Merge at Repo";
     }
-  } else if (t.k === "Repo" && b.ready && !g.tiles[74].fire) {
+  } else if (t.k === "Repo" && b.ready && !g.tiles[stationIds.DB].fire) {
     release(g, b);
     delete p.b;
   }
@@ -100,7 +101,7 @@ function context(g, p) {
         ? "Dev"
         : !b.ready
           ? "QA"
-          : g.tiles[74].fire
+          : g.tiles[stationIds.DB].fire
             ? "DB"
             : "Repo";
     let n = near.find((j) => g.tiles[j].k === goal);
@@ -126,7 +127,7 @@ function context(g, p) {
     let u = g.tiles[n];
     if (u.b || u.k === "Inbox") return ["take", n, "Get ticket"];
     if (u.k === "Cloud") return ["cloud", n, "Shift compute"];
-    if (u.k && ![17, 21, 24, 74].includes(n)) return ["move", n, "Move " + u.k];
+    if (u.k && !fixedStations.has(n)) return ["move", n, "Move " + u.k];
   }
   return ["wait", i, "Inbox · Storage left · Meetings right"];
 }

@@ -24,12 +24,12 @@ export function fresh() {
 }
 export function migrate(g) {
   while (g.tiles.length < 121) g.tiles.push({});
-  if (g.tiles[24].k === "Live") {
-    g.tiles[21].k = "QA";
-    g.tiles[24].k = "Repo";
-    if (g.tiles[21].fire && !g.tiles[24].fire) {
-      g.tiles[24].fire = g.tiles[21].fire;
-      delete g.tiles[21].fire;
+  if (g.tiles[stationIds.Repo].k === "Live") {
+    g.tiles[stationIds.QA].k = "QA";
+    g.tiles[stationIds.Repo].k = "Repo";
+    if (g.tiles[stationIds.QA].fire && !g.tiles[stationIds.Repo].fire) {
+      g.tiles[stationIds.Repo].fire = g.tiles[stationIds.QA].fire;
+      delete g.tiles[stationIds.QA].fire;
     }
   }
 }

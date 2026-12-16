@@ -1,6 +1,7 @@
 import { fresh } from "./entities.mjs";
 import { infect } from "./incidents.mjs";
 import { markReleased } from "./ticket-lifecycle.mjs";
+import { stationIds } from "./world.mjs";
 
 export function release(g, b) {
   markReleased(b);
@@ -9,11 +10,11 @@ export function release(g, b) {
   g.users += Math.max(9, Math.ceil(g.users * 0.65));
   if (b.bugs.length) {
     g.faults = (g.faults || 0) + 1;
-    if (b.bugs.includes(2)) infect(g, g.tiles[24]);
+    if (b.bugs.includes(2)) infect(g, g.tiles[stationIds.Repo]);
   }
   if (b.fix) g.faults = Math.max(0, g.faults - 1);
   g.log = "Merged and live • " + b.name;
-  if (g.version === 4) infect(g, g.tiles[24]);
+  if (g.version === 4) infect(g, g.tiles[stationIds.Repo]);
   if (g.users >= 10 * 2 ** g.level) {
     g.level++;
     g.credits++;
@@ -31,7 +32,7 @@ export function stepEconomy(g) {
     let power = g.cpu[2] + T.filter((t) => t.k === "Server" && !t.fire).length;
     g.power = power;
     g.load = load;
-    if (g.faults || power < load || T[24].fire || T[74].fire)
+    if (g.faults || power < load || T[stationIds.Repo].fire || T[stationIds.DB].fire)
       g.users -= Math.ceil(g.users * 0.025);
     if (g.users <= 0) {
       let old = g.app,

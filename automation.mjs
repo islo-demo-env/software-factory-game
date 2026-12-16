@@ -1,4 +1,4 @@
-import { skills, standardRoute } from "./world.mjs";
+import { skills, standardRoute, stationIds } from "./world.mjs";
 import { ticket } from "./entities.mjs";
 import { completeDevelopment, rejectTicket, approveTicket } from "./ticket-lifecycle.mjs";
 import { release } from "./economy.mjs";
@@ -86,7 +86,7 @@ export function stepStationTile(g, t, i, agents) {
           g.log = skills[s] + " test rejected " + b.name + " • Return to Dev";
         }
 
-        if (t.k === "Repo" && b.ready && !T[74].fire) {
+        if (t.k === "Repo" && b.ready && !T[stationIds.DB].fire) {
           release(g, b);
           delete t.b;
           return true;
