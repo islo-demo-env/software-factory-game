@@ -1,4 +1,5 @@
 import * as T from "./three.module.js";
+import { floor, street } from "./world-layout.mjs";
 if (!location.hash) location.hash = Math.random().toString(36).slice(2, 12);
 const watching = new URLSearchParams(location.search).has("demo");
 const ws = new WebSocket(
@@ -743,7 +744,7 @@ function draw() {
   for (let side of [-1, 1]) {
     const x = side * 8,
       accent = side < 0 ? 0xffbc56 : 0x7be4ed;
-    box(x, -0.32, 0, 3.15, 0.49, 5.25, dark);
+    box(x, floor.centerY, 0, 3.15, floor.sideRoomThickness, 5.25, dark);
     box(x, 0.92, -2.58, 3.2, 2, 0.18, dark);
     box(x, 1.96, -2.58, 3.2, 0.08, 0.2, accent);
     box(side * 9.58, 0.39, 0, 0.16, 0.87, 5.2, dark);
@@ -770,7 +771,7 @@ function draw() {
   box(0, 1.3, -3.89, 13.6, 3.04, 0.24, 0x425871);
   box(0, 2.84, -3.85, 13.6, 0.084, 0.28, 0x77efe4);
 
-  box(0, -0.32, 0, 13.4, 0.45, 7.4, 0x283551);
+  box(0, floor.centerY, 0, 13.4, floor.factoryThickness, 7.4, 0x283551);
   box(0, 0.4, -3.68, 13.4, 1, 0.24, 0x263650);
   dashboards();
   g.tiles.forEach((t, i) => {
@@ -1188,7 +1189,7 @@ onkeydown = onkeyup = key;
 // Compare served sources so save files and ordinary game ticks never reload the room.
 async function previewSource() {
   const files = await Promise.all(
-    ["/", "/client.js"].map(async (path) => {
+    ["/", "/client.js", "/world-layout.mjs"].map(async (path) => {
       const response = await fetch(path, { cache: "no-store" });
       if (!response.ok) throw new Error("Preview unavailable");
       return response.text();
@@ -1223,7 +1224,7 @@ if (/^#[a-z0-9-]{1,32}$/i.test(location.hash)) watchPreview();
 function createStreet() {
   const city = new T.Group();
   scene.add(city);
-  city.position.y = -3.6;
+  city.position.y = street.y;
   const material = new T.MeshBasicMaterial();
   const batches = new Map();
   function part(parent, x, y, z, w, h, d, color, shape = geo) {
@@ -1245,7 +1246,7 @@ function createStreet() {
     ink = 0x141f34,
     paint = 0xdbd2ad;
   slab(0, -0.1, 0, 100, 0.15, 60, asphalt);
-  slab(0, 0, 0, 20.6, 0.24, 10, paving);
+  slab(0, street.sidewalkCenterY, 0, 20.6, street.sidewalkThickness, 10, paving);
   slab(0, 0.12, 4.96, 20.6, 0.06, 0.08, paint);
   slab(0, 0, 10.6, 100, 0.22, 2.4, paving);
   for (let i = -20; i <= 20; i++) {
@@ -1257,7 +1258,7 @@ function createStreet() {
     slab(5, 0, 5.35 + i * 0.53, 1.65, 0.015, 0.28, paint);
   for (let i = -12; i <= 12; i++) {
     const x = i * 2.6,
-      h = 3.98 + ((i * i) % 5) * 0.4;
+      h = street.skylineBaseHeight + ((i * i) % 5) * street.skylineStepHeight;
     slab(x, h / 2, -9, 2.48, h, 2.7, i % 2 ? 0x435674 : 0x34455c);
     slab(x, h, -9, 2.55, 0.12, 2.8, paving);
     slab(x + 0.4, h + 0.14, -9, 0.75, 0.3, 0.55, asphalt);
@@ -1289,7 +1290,7 @@ function createStreet() {
         L = bus ? 2.48 : 1.18;
       const car = new T.Group();
       // A player is 1.34 units tall. Cars are 3.1 units long and buses 7.2.
-      car.scale.set(bus ? 2.9 : 2.63, bus ? 2.85 : 1.96, bus ? 2.78 : 2.2);
+      car.scale.fromArray(bus ? street.busScale : street.carScale);
       city.add(car);
       car.rotation.y = dir < 0 ? Math.PI : 0;
       car.position.z = [6.1, 8.3, -6.1][lane];

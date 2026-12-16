@@ -1,0 +1,3 @@
+Keep screenshots, recordings, test reports and browser traces outside the repository in a run-specific temporary directory. Only Verification captures evidence. Store each image and movie as an Islo Knowledge media item and embed them in the verification report Surface with separate Before and After sections. Link the report from the PR.
+
+Stage source files explicitly. Run npm run lint:evidence before committing and npm run lint:evidence -- BASE_SHA before pushing. Check every outgoing commit. Never push evidence, even if deleted later. Keep actual shipped media in assets/ and review its purpose.

@@ -4,14 +4,18 @@ import fs from "node:fs";
 export const server = http.createServer((req, res) => {
   const name = req.url.split("?")[0].slice(1) || "index.html";
   if (
-    !["index.html", "three.module.js", "three.core.js", "client.js"].includes(
-      name,
-    )
+    ![
+      "index.html",
+      "three.module.js",
+      "three.core.js",
+      "client.js",
+      "world-layout.mjs",
+    ].includes(name)
   )
     return res.writeHead(404).end();
   res.setHeader(
     "Content-Type",
-    name.endsWith("js") ? "text/javascript" : "text/html",
+    /\.(m?js)$/.test(name) ? "text/javascript" : "text/html",
   );
   res.end(
     fs.readFileSync(
