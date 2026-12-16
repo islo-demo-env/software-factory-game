@@ -1,7 +1,8 @@
 import { fresh, walkNext, context, input, tick, kiosks } from "./server.mjs";
 
-export function demo(automated = true) {
+export function demo(automated = true, random) {
   const g = fresh();
+  if (random) g.random = random;
   g.p.push(
     { id: 0, i: 40, dir: 0, xp: [0, 0, 0], timer: 0 },
     { id: 1, i: 41, dir: 0, xp: [0, 0, 0], timer: 0 },
@@ -85,14 +86,23 @@ const captions = {
 };
 export function play(g) {
   if (g.version >= 7 && g.clock >= g.restartAt) {
+    const random = g.random;
     for (const key of Object.keys(g)) delete g[key];
-    Object.assign(g, demo());
+    Object.assign(g, demo(true, random));
+    return;
+  }
+  if (g.version >= 7) {
+    g.restartAt ??= g.clock + 45;
+    g.caption = "Seven releases shipped · restarting soon";
+    g.clock++;
+    return;
   }
   if (g.automated) {
     if (g.lossPause) {
       if (--g.lossPause === 0) {
+        const random = g.random;
         for (const key of Object.keys(g)) delete g[key];
-        Object.assign(g, demo(false), {
+        Object.assign(g, demo(false, random), {
           caption: "Starting over with a new product",
         });
       }
@@ -121,10 +131,7 @@ export function play(g) {
     }
     return;
   }
-  if (g.version >= 7) {
-    g.restartAt ??= g.clock + 45;
-    g.caption = "Seven releases shipped · restarting soon";
-  } else if (g.credits) {
+  if (g.credits) {
     input(g, g.p[0], "upgrade2");
     g.caption = "Upgrading server capacity";
   } else {
