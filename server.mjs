@@ -9,6 +9,7 @@ export const server = http.createServer((req, res) => {
       "three.module.js",
       "three.core.js",
       "client.js",
+      "hats.mjs",
       "world-layout.mjs",
     ].includes(name)
   )

@@ -12,6 +12,7 @@ import { WebSocketServer } from "ws";
 import fs from "node:fs";
 import { server } from "./server.mjs";
 import { demo, play } from "./demo.mjs";
+import { hatForPlayer } from "./hats.mjs";
 server.listen(8080);
 let rooms = new Map();
 new WebSocketServer({ server }).on("connection", (ws, req) => {
@@ -53,6 +54,7 @@ new WebSocketServer({ server }).on("connection", (ws, req) => {
     if (n == null) return;
     let p = {
       id: n,
+      hat: hatForPlayer(id, n),
       i: 40 + n,
       dir: 3,
       tool: 0,

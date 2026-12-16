@@ -1,5 +1,6 @@
 import * as T from "./three.module.js";
 import { floor, street } from "./world-layout.mjs";
+import { HAT_PARTS, hatForPlayer } from "./hats.mjs";
 if (!location.hash) location.hash = Math.random().toString(36).slice(2, 12);
 const watching = new URLSearchParams(location.search).has("demo");
 const ws = new WebSocket(
@@ -87,7 +88,10 @@ function label(x, y, z, text, color = "#fff", width = 1) {
 const colors = ["#59f2bf", "#ffac51", "#ca91ff", "#6fd3ff"],
   arrows = "→↓←↑";
 const ball = new T.SphereGeometry(0.5, 20, 14),
-  drum = new T.CylinderGeometry(0.5, 0.5, 1, 24);
+  drum = new T.CylinderGeometry(0.5, 0.5, 1, 24),
+  hatTaper = new T.CylinderGeometry(0.38, 0.5, 1, 20),
+  hatFlare = new T.CylinderGeometry(0.32, 0.5, 1, 20),
+  hatCone = new T.CylinderGeometry(0, 0.5, 1, 20);
 function oval(x, y, z, w, h, d, c, shape = ball) {
   const m = box(x, y, z, w, h, d, c);
   m.geometry = shape;
@@ -99,6 +103,14 @@ const dark = 0x17293e,
 let modelParent = group;
 const actors = new Map();
 const yaw = [Math.PI / 2, 0, -Math.PI / 2, Math.PI];
+function addHat(style, outfit) {
+  const shapes = { sphere: ball, cylinder: drum, taper: hatTaper, flare: hatFlare, cone: hatCone, box: geo };
+  const palette = { main: outfit, trim: dark, light: ivory };
+  for (const { shape, x, y, z, w, h, d, color } of HAT_PARTS[style]) {
+    const m = box(x, y, z, w, h, d, palette[color]);
+    m.geometry = shapes[shape];
+  }
+}
 function person(c, p) {
   const x = 0,
     z = 0,
@@ -146,7 +158,7 @@ function person(c, p) {
   oval(x, 0.92, z + 0.277, 0.08, 0.071, 0.064, skin);
   oval(x, 0.857, z + 0.253, 0.091, 0.027, 0.024, hair);
   oval(x - 0.11, 1.188, z + 0.17, 0.42, 0.2, 0.24, hair).rotation.z = 0.32;
-  oval(x, 1.306, z - 0.055, 0.34, 0.058, 0.28, c);
+  addHat(p.hat ?? hatForPlayer(location.hash.slice(1), p.id), c);
   box(x, 0.6, z + 0.17, 0.055, 0.22, 0.022, dark);
   box(x + 0.084, 0.587, z + 0.16, 0.093, 0.087, 0.03, ivory);
   if (p.b) box(x, 0.5, z + 0.28, 0.39, 0.26, 0.065, ticketColor(p.b));
@@ -1206,7 +1218,7 @@ onkeydown = onkeyup = key;
 // Compare served sources so save files and ordinary game ticks never reload the room.
 async function previewSource() {
   const files = await Promise.all(
-    ["/", "/client.js", "/world-layout.mjs"].map(async (path) => {
+    ["/", "/client.js", "/world-layout.mjs", "/hats.mjs"].map(async (path) => {
       const response = await fetch(path, { cache: "no-store" });
       if (!response.ok) throw new Error("Preview unavailable");
       return response.text();
@@ -1356,7 +1368,7 @@ function createStreet() {
       root: walker,
       body,
       limbs,
-    } = person([0xf1aa55, 0x65ccc0, 0xe67985][i % 3], { id: i % 4 });
+    } = person([0xf1aa55, 0x65ccc0, 0xe67985][i % 3], { id: i % 4, hat: i % HAT_PARTS.length });
     city.add(walker);
     walker.rotation.y = (dir * Math.PI) / 2;
     walker.position.set(0, 0.12, [4.04, 4.63, 10.6, 11.22, -4][i % 5]);
