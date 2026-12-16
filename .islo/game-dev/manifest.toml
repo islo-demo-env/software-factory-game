@@ -1,0 +1,5 @@
+active_components = ["patch-bay"]
+based_on = "18b6a2d2fe2306eee7edd695736614c1665cd7a6"
+revision = 3
+schema = 1
+verification_targets = ["patch-bay"]

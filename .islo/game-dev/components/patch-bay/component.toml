@@ -1,0 +1,21 @@
+schema = 1
+mode = "driver"
+goal = "Patch Bay loads, and the agent can choose Loop in a room and observe the game begin."
+depends_on = []
+[requirements]
+capabilities = []
+vcpus = 1
+memory_mb = 512
+disk_gb = 1
+[environment]
+required = []
+optional = []
+[timeouts]
+install_seconds = 600
+build_seconds = 300
+test_seconds = 120
+start_seconds = 60
+start_verification_seconds = 60
+health_seconds = 30
+stop_seconds = 30
+status_seconds = 30
