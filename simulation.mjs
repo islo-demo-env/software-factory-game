@@ -1,3 +1,12 @@
+/** Architecture: this module owns only deterministic room rules and the action API.
+ * world.mjs fixes tile IDs and navigation; entities.mjs creates rooms and tickets.
+ * Tick order is clock/guests, held player work, worker dispatch, each tile's
+ * incident then station then cargo work, and finally economy every tenth tick.
+ * network.mjs, room-adapter.mjs, http-adapter.mjs, and persistence.mjs own I/O.
+ * A supplied game.random function controls defect rolls; absent one, normal
+ * gameplay still uses Math.random. Save migration retains legacy flags while
+ * ticket-lifecycle.mjs records progress separately from cargo location.
+ */
 import { dirs, skills, next, walkNext, kiosks, tools } from "./world.mjs";
 import { fresh, migrate, qaOdds, defectChance, makeTicket, ticket } from "./entities.mjs";
 import { infect } from "./incidents.mjs";

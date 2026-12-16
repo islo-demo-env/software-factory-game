@@ -5,6 +5,13 @@
   },
   "scripts": {
     "start": "node network.mjs",
+    "test": "node --test",
+    "test:browser": "node browser.check.mjs",
+    "typecheck": "tsc -p tsconfig.json",
     "lint:evidence": "node scripts/lint-evidence.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0",
+    "typescript": "^7.0.2"
   }
 }

@@ -6,6 +6,7 @@ import path from "node:path";
 import { once } from "node:events";
 import { WebSocket } from "ws";
 import { startNetwork } from "./network.mjs";
+import { assetNames } from "./http-adapter.mjs";
 import { parseSave } from "./persistence.mjs";
 
 function frame(socket) {
@@ -26,6 +27,9 @@ test("HTTP assets, WebSocket seats, and save resume keep the room protocol", asy
     const asset = await fetch(`http://127.0.0.1:${port}/world.mjs`);
     assert.equal(asset.status, 200);
     assert.match(await asset.text(), /stationIds/);
+    for (const name of assetNames)
+      assert.equal((await fetch(`http://127.0.0.1:${port}/${name}`)).status, 200, name);
+    const sourceVersion = await (await fetch(`http://127.0.0.1:${port}/source-version`)).text();
     assert.equal((await fetch(`http://127.0.0.1:${port}/save-room-a.json`)).status, 404);
     const connect = async () => {
       const socket = new WebSocket(`ws://127.0.0.1:${port}/room-a`);
@@ -45,12 +49,22 @@ test("HTTP assets, WebSocket seats, and save resume keep the room protocol", asy
     do { joined = await frame(first); } while (joined.local.length < 2);
     assert.deepEqual(joined.local, [0, 2]);
     assert.deepEqual(joined.p.map((player) => player.id), [0, 1, 2]);
+    for (const action of ["0:0", "0:0", "0:0", "0:use"]) first.send(action);
+    let launched;
+    do { launched = await frame(first); } while (launched.app !== "Loop");
+    const closed = clients.map((socket) => once(socket, "close"));
     for (const socket of clients) socket.close();
-    await Promise.all(clients.map((socket) => once(socket, "close")));
+    await Promise.all(closed);
     const saved = parseSave(fs.readFileSync(path.join(directory, "save-room-a.json"), "utf8"));
     assert.deepEqual(saved.p, []);
     assert.equal(saved.saveVersion, 2);
+    assert.equal(saved.app, "Loop");
     assert.deepEqual(saved.skills[0], [0, 0, 0]);
+    assert.equal(await (await fetch(`http://127.0.0.1:${port}/source-version`)).text(), sourceVersion);
+    const resumed = await connect();
+    const resumeFrame = await frame(resumed);
+    assert.equal(resumeFrame.app, "Loop");
+    assert.equal(resumeFrame.p[0].hat, firstFrame.p[0].hat);
   } finally {
     for (const socket of clients) if (socket.readyState !== WebSocket.CLOSED) socket.terminate();
     await network.close();

@@ -1,5 +1,10 @@
+// @ts-check
+/** @typedef {{ id: number, b?: { dirty?: boolean, parts: number[], ready?: boolean } }} CrewPlayer */
+/** @typedef {{ app?: string | null, cooldown?: number, version: number, automated?: boolean, bonus?: number, tiles: { b?: unknown, fire?: number }[] }} PlanGame */
+
 const handoff = 32;
 const receiver = 33;
+/** @param {PlanGame} g @param {CrewPlayer} p @returns {[string, number?]} */
 export function crewGoal(g, p) {
   if (!g.app) return p.id === 0 ? ["launch"] : ["walk", receiver];
   if (p.id === 0) {
