@@ -2,6 +2,44 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { demo, play } from "./demo.mjs";
 import { context } from "./server.mjs";
+import { plan, walkTo } from "./demo-navigation.mjs";
+import { crewGoal } from "./demo-planning.mjs";
+
+test("demo planner finds actions accepted by the human action API", () => {
+  const game = demo(false);
+  game.app = "Loop";
+  const player = game.p[0];
+  player.i = 27;
+  player.dir = 3;
+  assert.deepEqual(crewGoal(game, player), ["take", 14]);
+  assert.equal(plan(game, player, "take", 14), "use");
+  assert.equal(walkTo(game, player, 28), "0");
+});
+function seededRandom(seed) {
+  let state = seed;
+  return () => ((state = (1664525 * state + 1013904223) >>> 0) / 2 ** 32);
+}
+
+test("seeded demo replays two complete reset loops across defect rolls", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const run = () => {
+      const g = demo(true, seededRandom(seed));
+      const loops = [];
+      for (let frame = 0; frame < 2500 && loops.length < 2; frame++) {
+        const version = g.version;
+        play(g);
+        if (version === 7 && g.version === 0) {
+          assert.deepEqual(g.p.map((p) => p.id), [0, 1]);
+          loops.push(frame);
+        }
+      }
+      assert.equal(loops.length, 2, `seed ${seed} completes two loops`);
+      assert.ok(loops[0] < 1000 && loops[1] < 2000, `seed ${seed} keeps pace`);
+      return loops;
+    };
+    assert.deepEqual(run(), run(), `seed ${seed} replays`);
+  }
+});
 test("demo streams, recovers from breach and loops", () => {
   const g = demo(),
     other = demo();

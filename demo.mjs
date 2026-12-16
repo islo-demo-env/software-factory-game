@@ -1,7 +1,13 @@
-import { fresh, walkNext, context, input, tick, kiosks } from "./server.mjs";
+import { fresh, input, tick } from "./simulation.mjs";
+import { plan, walkTo } from "./demo-navigation.mjs";
+import { crewGoal, captions } from "./demo-planning.mjs";
+import { stationIds } from "./world.mjs";
+/** @typedef {import("./game-types.mjs").Game} Game */
 
-export function demo(automated = true) {
+/** @param {boolean} [automated] @param {() => number} [random] @returns {Game} */
+export function demo(automated = true, random) {
   const g = fresh();
+  if (random) g.random = random;
   g.p.push(
     { id: 0, i: 40, dir: 0, xp: [0, 0, 0], timer: 0 },
     { id: 1, i: 41, dir: 0, xp: [0, 0, 0], timer: 0 },
@@ -15,84 +21,39 @@ export function demo(automated = true) {
   return g;
 }
 
-// Search for a tile where the ordinary interaction button performs our goal.
-function plan(g, p, goal, target) {
-  const seen = new Set([p.i]),
-    queue = [[p.i, null]];
-  for (const [i, first] of queue) {
-    const action = context(g, { ...p, i });
-    if (action[0] === goal && (target == null || action[1] === target))
-      return first ?? "use";
-    for (let d = 0; d < 4; d++) {
-      const n = walkNext(i, d);
-      if (n < 0 || seen.has(n) || g.tiles[n].k || (!g.app && kiosks[n]))
-        continue;
-      seen.add(n);
-      queue.push([n, first ?? String(d)]);
-    }
-  }
-}
-function walkTo(g, p, target) {
-  if (p.i === target) return;
-  const seen = new Set([p.i]), queue = [[p.i, null]];
-  for (const [i, first] of queue) {
-    for (let d = 0; d < 4; d++) {
-      const n = walkNext(i, d);
-      if (n < 0 || seen.has(n) || g.tiles[n].k || (!g.app && kiosks[n]))
-        continue;
-      if (n === target) return first ?? String(d);
-      seen.add(n);
-      queue.push([n, first ?? String(d)]);
-    }
-  }
-}
-const handoff = 32;
-const receiver = 33;
-function crewGoal(g, p) {
-  if (!g.app) return p.id === 0 ? ["launch"] : ["walk", receiver];
-  if (p.id === 0) {
-    if (p.b?.dirty) return ["discard", 74];
-    if (p.b?.parts.length) return ["code", 17];
-    if (p.b) return ["drop", handoff];
-    return g.tiles[handoff].b ? ["walk", 27] : ["take", 14];
-  }
-  if (!g.cooldown && !p.b && (g.version === 2 || (g.automated && !g.bonus)))
-    return ["stream", 116];
-  if (!g.automated && g.tiles[24].fire) return ["repair", 24];
-  if (p.b?.dirty) return ["discard", 74];
-  if (p.b?.ready) return ["merge", 24];
-  if (p.b?.parts.length) return ["code", 17];
-  if (p.b) return ["review", 21];
-  return g.tiles[handoff].b ? ["take", handoff] : ["walk", receiver];
-}
+/** @param {Game} g */
 function driveCrew(g) {
   for (const p of g.p) {
     if (p.hold || (g.elapsed ?? 0) % 3 !== p.id) continue;
     const [goal, target] = crewGoal(g, p);
-    const move = goal === "walk" ? walkTo(g, p, target) : plan(g, p, goal, target);
+    const move =
+      goal === "walk" && target != null
+        ? walkTo(g, p, target)
+        : plan(g, p, goal, target);
     if (move) input(g, p, move);
   }
   g.elapsed = (g.elapsed ?? 0) + 1;
 }
-const captions = {
-  launch: "Choosing an app",
-  take: "Picking up a ticket",
-  code: "Coding at Dev",
-  review: "Reviewing at QA",
-  merge: "Merging at Repo to go live",
-  repair: "Restoring the repository",
-  stream: "Livestreaming to attract users",
-};
+/** @param {Game} g */
 export function play(g) {
-  if (g.version >= 7 && g.clock >= g.restartAt) {
-    for (const key of Object.keys(g)) delete g[key];
-    Object.assign(g, demo());
+  if (g.version >= 7 && g.restartAt != null && g.clock >= g.restartAt) {
+    const random = g.random;
+    for (const key of Object.keys(g)) Reflect.deleteProperty(g, key);
+    Object.assign(g, demo(true, random));
+    return;
+  }
+  if (g.version >= 7) {
+    g.restartAt ??= g.clock + 45;
+    g.caption = "Seven releases shipped · restarting soon";
+    g.clock++;
+    return;
   }
   if (g.automated) {
     if (g.lossPause) {
       if (--g.lossPause === 0) {
-        for (const key of Object.keys(g)) delete g[key];
-        Object.assign(g, demo(false), {
+        const random = g.random;
+        for (const key of Object.keys(g)) Reflect.deleteProperty(g, key);
+        Object.assign(g, demo(false, random), {
           caption: "Starting over with a new product",
         });
       }
@@ -107,13 +68,13 @@ export function play(g) {
       g.caption = "Zero users · Round lost · Starting over";
     } else if (g.version) {
       // Stage a repository outage. The normal simulation handles churn and the pivot.
-      g.tiles[24].fire ||= 60;
+      g.tiles[stationIds.Repo].fire ||= 60;
       g.caption =
         "Repo breached · Losing users · Hold Space beside Repo to repair";
     } else {
-      g.caption = g.tiles[21].b
+      g.caption = g.tiles[stationIds.QA].b
         ? "Hologram reviewing at QA"
-        : g.tiles[17].b
+        : g.tiles[stationIds.Dev].b
           ? "Hologram coding at Dev"
           : g.tiles[22].b || g.tiles[23].b
             ? "QA passed · Conveyor delivering to Repo"
@@ -121,10 +82,7 @@ export function play(g) {
     }
     return;
   }
-  if (g.version >= 7) {
-    g.restartAt ??= g.clock + 45;
-    g.caption = "Seven releases shipped · restarting soon";
-  } else if (g.credits) {
+  if (g.credits) {
     input(g, g.p[0], "upgrade2");
     g.caption = "Upgrading server capacity";
   } else {
