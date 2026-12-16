@@ -194,3 +194,50 @@ test("a player carries rejected work back to Dev and reviews it again", () => {
   input(g, p, "use");
   assert.equal(g.version, 1);
 });
+for (const [app, roll, fails] of [
+  ["Loop", 0, true],
+  ["Loop", 0.99, false],
+  ["Till", 0, true],
+]) {
+  test(`${app} Patch ticket ${fails ? "fails and passes rework" : "passes"} after one roll`, () => {
+    const g = fresh();
+    g.app = app;
+    g.users = 100;
+    g.faults = 1;
+    let rolls = 0;
+    g.random = () => (rolls++, roll);
+    const p = { i: 27, dir: 3, xp: [0, 0, 0], timer: 0 };
+    g.p.push(p);
+    input(g, p, "take");
+    const b = p.b;
+    const skill = app === "Loop" ? 0 : 1;
+    assert.equal(b.name, "Patch");
+    assert.equal(b.fix, true);
+    assert.equal(b.complexity, 1);
+    assert.deepEqual(b.bugs, fails ? [skill] : []);
+    const workAt = (i, count) => {
+      p.i = i;
+      p.dir = 3;
+      input(g, p, "act");
+      for (let n = 0; n < count; n++) tick(g);
+    };
+    workAt(30, 15);
+    workAt(34, 10);
+    assert.equal(b.failed || false, fails);
+    assert.equal(g.version, 0);
+    if (fails) {
+      assert.deepEqual(b.parts, [skill]);
+      workAt(30, 12);
+      assert.equal(b.failed, true);
+      workAt(34, 10);
+    }
+    assert.equal(b.ready, true);
+    assert.equal(b.failed, false);
+    assert.equal(rolls, 1);
+    p.i = 37;
+    p.dir = 3;
+    input(g, p, "use");
+    assert.equal(g.version, 1);
+    assert.equal(g.faults, 0);
+  });
+}

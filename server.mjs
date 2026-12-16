@@ -94,22 +94,27 @@ export function defectChance(complexity) {
     Math.min(1, qaOdds.cap, qaOdds.base + qaOdds.perPart * complexity),
   );
 }
-function ticket(g) {
-  let m = g.app === "Loop",
-    n = g.serial++ % 3,
-    parts = (m ? [[0], [0, 1], [2, 0]] : [[1], [2, 1], [1, 2]])[n],
-    chance = defectChance(parts.length),
+function makeTicket(g, name, parts, extra = {}) {
+  const chance = defectChance(parts.length),
     roll = g.random?.() ?? Math.random();
   return {
-    name: (m ? ["Profile", "Photos", "Chat"] : ["Cart", "Checkout", "Refund"])[
-      n
-    ],
+    name,
     parts: [...parts],
     complexity: parts.length,
     bugs:
       roll < chance ? [parts[Math.floor((roll / chance) * parts.length)]] : [],
     done: [],
+    ...extra,
   };
+}
+function ticket(g) {
+  const m = g.app === "Loop",
+    n = g.serial++ % 3;
+  return makeTicket(
+    g,
+    (m ? ["Profile", "Photos", "Chat"] : ["Cart", "Checkout", "Refund"])[n],
+    (m ? [[0], [0, 1], [2, 0]] : [[1], [2, 1], [1, 2]])[n],
+  );
 }
 function reject(b, found) {
   if (!found.length) return false;
@@ -450,13 +455,7 @@ function input(g, p, a) {
       delete u.b;
     } else if (!p.b && t?.k === "Inbox")
       p.b = g.faults
-        ? {
-            name: "Patch",
-            parts: [g.app === "Loop" ? 0 : 1],
-            fix: true,
-            bugs: [],
-            done: [],
-          }
+        ? makeTicket(g, "Patch", [g.app === "Loop" ? 0 : 1], { fix: true })
         : ticket(g);
     else if (p.b && !here.b) {
       here.b = p.b;
