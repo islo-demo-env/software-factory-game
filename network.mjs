@@ -25,8 +25,8 @@ new WebSocketServer({ server }).on("connection", (ws, req) => {
             ...g,
             kiosks: g.app ? {} : kiosks,
             dock: tools.map((_, i) => dock(g, 91 + i)),
-            actions: [context(g, g.p[0])],
-            local: [0],
+            actions: g.p.map((p) => context(g, p)),
+            local: g.p.map((p) => p.id),
             tools,
           }),
         );

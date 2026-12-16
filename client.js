@@ -1003,7 +1003,11 @@ r.domElement.onpointermove = (e) =>
   (r.domElement.style.cursor = hit(e) ? "pointer" : "");
 r.domElement.onclick = (e) => hit(e)?.run();
 function drawDeck() {
-  const crew = g.p.map(
+  const crew = watching
+    ? g.p.map((p) =>
+        `P${p.id + 1} · ${p.id === 0 ? "Code + handoff" : "Review + release"} · ${p.b?.name || "Empty"}`,
+      )
+    : g.p.map(
     (p, i) =>
       "P" +
       (p.id + 1) +
@@ -1041,7 +1045,7 @@ function drawDeck() {
             ? g.log
             : "Inbox → Dev → QA → Repo (Merge)");
   const controls = watching
-    ? "Automated player"
+    ? "AI players P1 + P2"
     : ["WASD + Space", "Arrows + Enter", "IJKL + U", "8456 + 7"]
         .slice(0, g.local.length)
         .join(" · ");

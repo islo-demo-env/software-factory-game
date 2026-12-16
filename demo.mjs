@@ -2,7 +2,10 @@ import { fresh, walkNext, context, input, tick, kiosks } from "./server.mjs";
 
 export function demo(automated = true) {
   const g = fresh();
-  g.p.push({ id: 0, i: 40, dir: 0, xp: [0, 0, 0], timer: 0 });
+  g.p.push(
+    { id: 0, i: 40, dir: 0, xp: [0, 0, 0], timer: 0 },
+    { id: 1, i: 41, dir: 0, xp: [0, 0, 0], timer: 0 },
+  );
   if (automated) {
     Object.assign(g, { automated: true, auto: true, app: "Loop", clock: 35 });
     g.tiles[43].k = "Agent";
@@ -13,11 +16,13 @@ export function demo(automated = true) {
 }
 
 // Search for a tile where the ordinary interaction button performs our goal.
-function plan(g, p, goal) {
+function plan(g, p, goal, target) {
   const seen = new Set([p.i]),
     queue = [[p.i, null]];
   for (const [i, first] of queue) {
-    if (context(g, { ...p, i })[0] === goal) return first ?? "use";
+    const action = context(g, { ...p, i });
+    if (action[0] === goal && (target == null || action[1] === target))
+      return first ?? "use";
     for (let d = 0; d < 4; d++) {
       const n = walkNext(i, d);
       if (n < 0 || seen.has(n) || g.tiles[n].k || (!g.app && kiosks[n]))
@@ -26,6 +31,48 @@ function plan(g, p, goal) {
       queue.push([n, first ?? String(d)]);
     }
   }
+}
+function walkTo(g, p, target) {
+  if (p.i === target) return;
+  const seen = new Set([p.i]), queue = [[p.i, null]];
+  for (const [i, first] of queue) {
+    for (let d = 0; d < 4; d++) {
+      const n = walkNext(i, d);
+      if (n < 0 || seen.has(n) || g.tiles[n].k || (!g.app && kiosks[n]))
+        continue;
+      if (n === target) return first ?? String(d);
+      seen.add(n);
+      queue.push([n, first ?? String(d)]);
+    }
+  }
+}
+const handoff = 32;
+const receiver = 33;
+function crewGoal(g, p) {
+  if (!g.app) return p.id === 0 ? ["launch"] : ["walk", receiver];
+  if (p.id === 0) {
+    if (p.b?.dirty) return ["discard", 74];
+    if (p.b?.parts.length) return ["code", 17];
+    if (p.b) return ["drop", handoff];
+    return g.tiles[handoff].b ? ["walk", 27] : ["take", 14];
+  }
+  if (!g.cooldown && !p.b && (g.version === 2 || (g.automated && !g.bonus)))
+    return ["stream", 116];
+  if (!g.automated && g.tiles[24].fire) return ["repair", 24];
+  if (p.b?.dirty) return ["discard", 74];
+  if (p.b?.ready) return ["merge", 24];
+  if (p.b?.parts.length) return ["code", 17];
+  if (p.b) return ["review", 21];
+  return g.tiles[handoff].b ? ["take", handoff] : ["walk", receiver];
+}
+function driveCrew(g) {
+  for (const p of g.p) {
+    if (p.hold || (g.elapsed ?? 0) % 3 !== p.id) continue;
+    const [goal, target] = crewGoal(g, p);
+    const move = goal === "walk" ? walkTo(g, p, target) : plan(g, p, goal, target);
+    if (move) input(g, p, move);
+  }
+  g.elapsed = (g.elapsed ?? 0) + 1;
 }
 const captions = {
   launch: "Choosing an app",
@@ -51,8 +98,10 @@ export function play(g) {
       }
       return;
     }
+    driveCrew(g);
     tick(g);
     if (!g.app) {
+      g.p[1].i = 41;
       g.users = 0;
       g.lossPause = 30;
       g.caption = "Zero users · Round lost · Starting over";
@@ -72,31 +121,17 @@ export function play(g) {
     }
     return;
   }
-  const p = g.p[0];
   if (g.version >= 7) {
     g.restartAt ??= g.clock + 45;
     g.caption = "Seven releases shipped · restarting soon";
   } else if (g.credits) {
-    input(g, p, "upgrade2");
+    input(g, g.p[0], "upgrade2");
     g.caption = "Upgrading server capacity";
-  } else if (!p.hold && !((g.elapsed ?? 0) % 3)) {
-    const goal = !g.app
-      ? "launch"
-      : g.tiles[24].fire
-        ? "repair"
-        : g.version === 2 && !g.cooldown && !p.b
-          ? "stream"
-          : !p.b
-            ? "take"
-            : p.b.parts.length
-              ? "code"
-              : p.b.ready
-                ? "merge"
-                : "review";
-    g.caption = captions[goal];
-    const move = plan(g, p, goal);
-    if (move) input(g, p, move);
+  } else {
+    const [a] = crewGoal(g, g.p[0]);
+    const [b] = crewGoal(g, g.p[1]);
+    g.caption = `P1 ${captions[a] || "handing off code"} · P2 ${captions[b] || "receiving code"}`;
   }
-  g.elapsed = (g.elapsed ?? 0) + 1;
+  driveCrew(g);
   tick(g);
 }
