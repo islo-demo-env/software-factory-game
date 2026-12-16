@@ -46,6 +46,7 @@ export function makeTicket(g, name, parts, extra = {}) {
   return {
     name,
     parts: [...parts],
+    state: "spec",
     complexity: parts.length,
     bugs:
       roll < chance ? [parts[Math.floor((roll / chance) * parts.length)]] : [],

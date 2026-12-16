@@ -1,44 +1,13 @@
-import { dirs, skills, standardRoute, next, walkNext, kiosks, tools } from "./world.mjs";
+import { dirs, skills, next, walkNext, kiosks, tools } from "./world.mjs";
 import { fresh, migrate, qaOdds, defectChance, makeTicket, ticket } from "./entities.mjs";
-function reject(b, found) {
-  if (!found.length) return false;
-  b.parts.push(...new Set(found));
-  b.bugs = b.bugs.filter((x) => !found.includes(x));
-  b.ready = false;
-  b.failed = true;
-  b.returning = true;
-  return true;
-}
-function infect(g, t) {
-  if (!t.fire) {
-    t.fire = 60;
-    g.log =
-      "BREACH • Cut cables and remove tainted cargo. Hold action to restore.";
-  }
-}
-function deliver(g, t, b) {
-  if (t.b || t.fire) return false;
-  if (b.dirty) infect(g, t);
-  t.b = b;
-  return true;
-}
-function release(g, b) {
-  g.version++;
-  g.feature = b.name;
-  g.users += Math.max(9, Math.ceil(g.users * 0.65));
-  if (b.bugs.length) {
-    g.faults = (g.faults || 0) + 1;
-    if (b.bugs.includes(2)) infect(g, g.tiles[24]);
-  }
-  if (b.fix) g.faults = Math.max(0, g.faults - 1);
-  g.log = "Merged and live • " + b.name;
-  if (g.version === 4) infect(g, g.tiles[24]);
-  if (g.users >= 10 * 2 ** g.level) {
-    g.level++;
-    g.credits++;
-    g.log = "Milestone! Pick a free upgrade";
-  }
-}
+import { infect } from "./incidents.mjs";
+import { release } from "./economy.mjs";
+import { dispatchAutomation, stepStationTile } from "./automation.mjs";
+import { routeCargoTile } from "./conveyor.mjs";
+import { stepIncidentTile } from "./incidents.mjs";
+import { stepEconomy } from "./economy.mjs";
+import { dock, free, lay } from "./construction.mjs";
+import { completeDevelopment, rejectTicket, approveTicket, markReleased } from "./ticket-lifecycle.mjs";
 function work(g, p, t) {
   if (t.fire) {
     if (++p.timer >= 25) {
@@ -55,23 +24,16 @@ function work(g, p, t) {
   if (t.k === "Dev" && s != null) {
     if (++p.timer >= Math.ceil(15 / (1 + p.xp[s] * 0.25))) {
       p.timer = 0;
-      if (b.parts.length) b.parts.shift();
-      else b.bugs.splice(b.bugs.indexOf(s), 1);
-      if (!b.parts.length) b.returning = false;
+      completeDevelopment(b, s, !!b.parts.length);
       p.xp[s]++;
-      b.done.push(s);
       g.log = skills[s] + " complete • " + b.name;
     }
   } else if (t.k === "QA" && !b.parts.length) {
     if (++p.timer >= 10) {
       p.timer = 0;
       let found = b.bugs.filter((x) => p.xp[x] >= (b.rank ?? 1));
-      const failed = reject(b, found);
-      if (!failed) {
-        b.ready = true;
-        b.failed = false;
-        b.returning = false;
-      }
+      const failed = rejectTicket(b, found);
+      if (!failed) approveTicket(b);
       g.log = failed
         ? "Review failed • return to Dev"
         : b.rank > 0 && b.done.some((x) => p.xp[x] < b.rank)
@@ -84,31 +46,6 @@ function work(g, p, t) {
   }
 }
 
-function dock(g, i) {
-  let k = tools[i - 91];
-  if (
-    (k === "Agent" && !g.auto) ||
-    (skills.includes(k) && !g.tests) ||
-    (k === "Server" && !g.racks)
-  )
-    return;
-  return k;
-}
-function free(g, i) {
-  let t = g.tiles[i];
-  return (
-    i >= 0 &&
-    i < 91 &&
-    t &&
-    !t.k &&
-    !t.b &&
-    !t.upper &&
-    !t.wire &&
-    t.belt == null &&
-    t.high == null &&
-    !g.p.some((q) => q.i === i)
-  );
-}
 function context(g, p) {
   let i = p.i,
     t = g.tiles[i],
@@ -183,11 +120,6 @@ function context(g, p) {
     if (u.k && ![17, 21, 24, 74].includes(n)) return ["move", n, "Move " + u.k];
   }
   return ["wait", i, "Inbox · Storage left · Meetings right"];
-}
-function lay(t, k, d) {
-  if (k === "Cable") t.wire = true;
-  else if (k === "Bridge") t.high = d;
-  else t.belt = d;
 }
 function interact(g, p) {
   let [op, n] = context(g, p),
@@ -381,181 +313,15 @@ function tick(g) {
         p.timer = 0;
       } else work(g, p, T[action[1]]);
     }
-  // Projectors dispatch workers to stationary tickets. Only belts move cargo.
-  const stations = (k) =>
-    T.flatMap((t, i) => (t.k === k && !t.fire ? [i] : []));
-  const pads = stations("Agent"),
-    racks = stations("Server"),
-    cloud = stations("Cloud")[0];
-  const capacity = racks.length + (cloud == null ? 0 : g.cpu[0]);
-  const jobs = [
-    ...stations("QA").filter((i) => {
-      const b = T[i].b;
-      return b && !b.ready && !b.dirty && !b.parts.length;
-    }),
-    ...stations("Dev").filter((i) => T[i].b?.parts.length && !T[i].b.dirty),
-  ];
-  const agents = pads.length;
-  const previous = g.projections || [];
-  // Finish assigned work before dispatching idle workers, with QA first.
-  const waiting = new Set(jobs);
-  const retained = new Map();
-  for (const a of previous)
-    if (pads.includes(a.pad) && waiting.delete(a.target))
-      retained.set(a.pad, a);
-  g.projections = capacity
-    ? pads.map((pad, j) => {
-        const old = retained.get(pad);
-        const target = old?.target ?? waiting.values().next().value ?? pad;
-        waiting.delete(target);
-        const source = racks[j % capacity] ?? cloud;
-        if (target === pad) return { pad, target, source };
-        const review = T[target].k === "QA";
-        const duration = (review ? 14 : 12) * Math.ceil(agents / capacity);
-        const since = old?.since ?? g.clock;
-        const progress = Math.max(
-          0,
-          Math.min(1, (g.clock - since - 6) / duration),
-        );
-        return { pad, target, source, since, progress, review };
-      })
-    : [];
+  // Preserve the original order: players, dispatch, then each tile's
+  // incident, station work, and cargo movement before economy churn.
+  const agents = dispatchAutomation(g);
   if (g.clock % 5 === 0)
-    T.forEach((t, i) => {
-      if (t.fire) {
-        if (--t.fire <= 0) {
-          t.fire = 60;
-          for (let j = 0; j < 4; j++) {
-            let n = T[next(i, j)];
-            if (n && (t.wire || t.k) && (n.wire || n.k) && (n.wire || t.wire))
-              infect(g, n);
-          }
-        }
-        if (t.b) t.b.dirty = true;
-      }
-      let b = t.b;
-      if (
-        t.k === "Inbox" &&
-        !b &&
-        g.projections.length &&
-        !t.fire &&
-        !T.some(
-          (u, j) => j !== i && standardRoute.has(j) && (u.b || u.upper),
-        ) &&
-        g.clock % 40 === 0
-      )
-        t.b = ticket(g);
-      if (b && !t.fire) {
-        const worker = g.projections.find((a) => a.target === i && a.pad !== i);
-        if (worker?.progress === 1) {
-          worker.since = g.clock - 6;
-          if (worker.review) {
-            // Each detectable defect needs another pass. Higher ranks still need specialist tests.
-            if (b.bugs.length && g.cpu[1] >= (b.rank ?? 1)) {
-              reject(b, [...b.bugs]);
-              g.log = "QA rejected " + b.name + " • Return to Dev";
-            } else {
-              b.ready = true;
-              b.failed = false;
-              b.returning = false;
-              g.log = "Reviewed • " + b.name;
-            }
-          } else {
-            let s = b.parts.shift();
-            b.done.push(s);
-            b.rank = 1 + ((agents - 1) % 3);
-            if (!b.parts.length) b.returning = false;
-          }
-        }
-        let s = skills.indexOf(t.k);
-        if (s >= 0 && g.cpu[1] && b.bugs.includes(s)) {
-          reject(b, [s]);
-          g.log = skills[s] + " test rejected " + b.name + " • Return to Dev";
-        }
-
-        if (t.k === "Repo" && b.ready && !T[74].fire) {
-          release(g, b);
-          delete t.b;
-          return;
-        }
-      }
-      for (let slot of ["b", "upper"]) {
-        let item = t[slot];
-        if (!item || item.moved === g.clock) continue;
-        let high = slot === "upper" || t.lift;
-        let dir = high
-          ? t.high
-          : item.returning && t.reject != null
-            ? t.reject
-            : item.returning && t.belt != null
-              ? (t.belt + 2) % 4
-              : t.belt;
-        if (t.k) {
-          if (
-            t.fire ||
-            t.k === "Repo" ||
-            (t.k === "Dev" && item.parts.length) ||
-            (t.k === "QA" && !item.ready && !item.returning) ||
-            (skills.includes(t.k) && !g.cpu[1])
-          )
-            continue;
-          dir =
-            item.returning && t.k !== "Dev"
-              ? (t.reject ??
-                dirs.findIndex(
-                  (_, j) => T[next(i, j)]?.belt === (j + 2) % 4,
-                ))
-              : dirs.findIndex((_, j) => T[next(i, j)]?.belt === j);
-        }
-        let n = T[next(i, dir)];
-        if (!n || n.fire) continue;
-        if (high && n.high != null) {
-          if (n.upper) continue;
-          n.upper = item;
-        } else if (
-          n.k === "Agent" ||
-          (n.k === "QA" && item.parts.length) ||
-          (n.k === "Repo" && !item.ready) ||
-          !deliver(g, n, item)
-        )
-          continue;
-        item.moved = g.clock;
-        delete t[slot];
-      }
+    T.forEach((tile, index) => {
+      stepIncidentTile(g, tile, index);
+      if (!stepStationTile(g, tile, index, agents)) routeCargoTile(g, tile, index);
     });
-  if (g.clock % 10 === 0) {
-    let load =
-      1 +
-      Math.floor(
-        Math.log10(g.users + (g.bonus || 0)) * (g.app === "Loop" ? 1.3 : 1),
-      );
-    let power = g.cpu[2] + T.filter((t) => t.k === "Server" && !t.fire).length;
-    g.power = power;
-    g.load = load;
-    if (g.faults || power < load || T[24].fire || T[74].fire)
-      g.users -= Math.ceil(g.users * 0.025);
-    if (g.users <= 0) {
-      let old = g.app,
-        players = g.p;
-      Object.assign(g, fresh(), {
-        last: old,
-        app: null,
-        faults: 0,
-        feature: null,
-        p: players,
-        auto: false,
-        tests: false,
-        racks: false,
-      });
-      players.forEach((p) => {
-        delete p.b;
-        delete p.load;
-        p.routing = false;
-        p.i = 40;
-        p.hold = false;
-      });
-    }
-  }
+  if (g.clock % 10 === 0) stepEconomy(g);
 }
 
 /** Apply one player action by stable seat ID. Returns false for a missing seat. */
