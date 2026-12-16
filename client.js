@@ -1,17 +1,6 @@
 import * as T from "./three.module.js";
-const $ = (id) => document.getElementById(id);
 if (!location.hash) location.hash = Math.random().toString(36).slice(2, 12);
 const watching = new URLSearchParams(location.search).has("demo");
-$("demo").onclick = () => {
-  const url = new URL(location.href);
-  if (watching) url.searchParams.delete("demo");
-  else url.searchParams.set("demo", "1");
-  location.assign(url);
-};
-if (watching) {
-  $("demo").textContent = "Exit demo";
-  $("join").hidden = $("invite").hidden = true;
-}
 const ws = new WebSocket(
   (location.protocol === "https:" ? "wss://" : "ws://") +
     location.host +
@@ -19,11 +8,6 @@ const ws = new WebSocket(
     (watching ? "?demo" : location.hash.slice(1)),
 );
 const send = (a, i = 0) => ws.readyState === 1 && ws.send(i + ":" + a);
-$("invite").onclick = () =>
-  navigator.clipboard
-    .writeText(location.href)
-    .then(() => ($("invite").textContent = "Copied!"));
-$("join").onclick = () => send("join");
 let g, mode;
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(38, 1, 0.1, 100),
@@ -34,7 +18,7 @@ r.shadowMap.enabled = true;
 r.shadowMap.type = T.PCFShadowMap;
 onresize = () => {
   cam.aspect = innerWidth / innerHeight;
-  const distance = Math.max(13.8, 30 / cam.aspect + 2.8);
+  const distance = Math.max(16.5, 30 / cam.aspect + 2.8);
   cam.far = distance + 50;
   cam.position.set(0, distance * 0.72, distance * 0.694);
   cam.lookAt(0, 0, 0.15);
@@ -42,7 +26,8 @@ onresize = () => {
   r.setSize(innerWidth, innerHeight);
 };
 onresize();
-scene.add(new T.HemisphereLight(0xffffff, 0xbac9ff, 2));
+const sky = new T.HemisphereLight(0xffffff, 0xbac9ff, 2);
+scene.add(sky);
 let sun = new T.DirectionalLight(0xffedca, 2);
 sun.position.set(-4, 8, 4);
 sun.castShadow = true;
@@ -268,11 +253,25 @@ function project(now, dt) {
 let lastFrame = performance.now();
 function animate(now) {
   storageLight(now);
+  signal.value = blackout
+    ? reducedMotion.matches
+      ? 1
+      : Math.floor(now / 110)
+    : -1;
+  sun.intensity = blackout ? 0 : 2;
+  sky.intensity = blackout ? 0.075 : 2;
+  for (const material of signMaterials) material.emissiveIntensity = blackout ? 0 : 0.65;
+  if (blackout) {
+    lamp.intensity = 0;
+    tube.material.color.setHex(0x111825);
+  }
+
   animateStreet(now);
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
   project(now, dt);
   rainSparks(now);
+  animateAlert(now);
   for (const a of actors.values()) {
     const dx = a.tx - a.x,
       dz = a.tz - a.z,
@@ -316,8 +315,8 @@ function machine(x, z, k, c) {
       oval(x, 0.32 + j * 0.27, z, 0.75, 0.04, 0.75, 0xbfa6ff, drum);
       box(x, 0.21 + j * 0.27, z + 0.38, 0.14, 0.05, 0.03, mint);
     }
-  } else if (["Server", "Cloud", "QA"].includes(k)) {
-    box(x, 0.53, z, 0.73, 0.92, 0.61, k === "QA" ? 0x406db9 : dark);
+  } else if (["Server", "Cloud", "Repo"].includes(k)) {
+    box(x, 0.53, z, 0.73, 0.92, 0.61, k === "Repo" ? 0x406db9 : dark);
     for (let i = 0; i < 4; i++) {
       box(x, 0.23 + i * 0.2, z + 0.32, 0.63, 0.158, 0.05, 0x253750);
       box(
@@ -342,11 +341,6 @@ function machine(x, z, k, c) {
     oval(x, 0.2, z, 0.84, 0.23, 0.84, dark, drum);
     oval(x, 0.33, z, 0.66, 0.05, 0.66, 0x41ecff, drum);
     oval(x, 0.37, z, 0.45, 0.05, 0.45, dark, drum);
-  } else if (k === "Repo") {
-    oval(x, 0.22, z, 0.85, 0.29, 0.85, dark, drum);
-    oval(x, 0.38, z, 0.74, 0.07, 0.74, mint, drum);
-    oval(x, 0.62, z, 0.19, 0.53, 0.19, ivory, drum);
-    oval(x, 0.91, z, 0.41, 0.39, 0.41, 0xff6940);
   } else {
     box(x, 0.33, z, 0.78, 0.5, 0.62, c);
     box(x, 0.6, z, 0.92, 0.082, 0.76, ivory);
@@ -367,6 +361,37 @@ function machine(x, z, k, c) {
   }
 }
 
+// Sample intact screen textures so each tear lasts only one frame.
+let outageUntil = 0,
+  blackout = false;
+const signal = { value: -1 };
+function monitor(map) {
+  const material = new T.MeshBasicMaterial({ map });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.signalFrame = signal;
+    shader.fragmentShader =
+      "uniform float signalFrame;\n" +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `
+ #include <map_fragment>
+ if(signalFrame>=0.){
+ vec2 uv=vMapUv;
+ float row=floor(uv.y*52.);
+ float noise=fract(sin(row*18.17+signalFrame*1.23)*4375.37);
+ float tear=step(.76,noise);
+ uv.x=fract(uv.x+(noise-.5)*(.013+.31*tear));
+ vec3 rgb=texture2D(map,uv).rgb;
+ rgb.r=texture2D(map,uv+vec2(.009+.015*tear,0.)).r;
+ rgb.b=texture2D(map,uv-vec2(.009,0.)).b;
+ float grain=fract(sin(dot(floor(uv*vec2(330.,130.)),vec2(12.7,78.2))+signalFrame)*4375.);
+ diffuseColor.rgb=rgb*(.28+.12*sin(uv.y*410.))+grain*vec3(.027,.047,.063)+tear*grain*vec3(.095,.025,.065);
+ }
+ `,
+      );
+  };
+  return material;
+}
 const displays = ["#62f5cd", "#ffc35c", "#72caff"].map((accent, i) => {
   const canvas = document.createElement("canvas");
   canvas.width = 768;
@@ -387,10 +412,7 @@ const displays = ["#62f5cd", "#ffc35c", "#72caff"].map((accent, i) => {
   frame(4.19, 1.85, 0.22, 0, 0, 0x111e30);
   frame(4.08, 1.73, 0.05, 0, 0.12, 0x435975);
   frame(0.7, 0.036, 0.03, -0.869, 0.15, accent);
-  const face = new T.Mesh(
-    new T.PlaneGeometry(3.99, 1.62),
-    new T.MeshBasicMaterial({ map }),
-  );
+  const face = new T.Mesh(new T.PlaneGeometry(3.99, 1.62), monitor(map));
   face.position.z = 0.151;
   panel.add(face);
   let last;
@@ -421,7 +443,7 @@ const displays = ["#62f5cd", "#ffc35c", "#72caff"].map((accent, i) => {
   };
 });
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-// A single reusable batch falls from the bottom of the user display.
+// Reuse one particle batch across all four edges of the user display.
 const sparks = new T.InstancedMesh(
   geo,
   new T.MeshBasicMaterial({
@@ -429,13 +451,13 @@ const sparks = new T.InstancedMesh(
     opacity: 0.94,
     depthWrite: false,
   }),
-  120,
+  260,
 );
 sparks.frustumCulled = false;
 sparks.visible = false;
 scene.add(sparks);
 const sparkPose = new T.Object3D();
-for (let i = 0; i < 120; i++)
+for (let i = 0; i < 260; i++)
   sparks.setColorAt(i, new T.Color([0xff5522, 0xffb32b, 0xffef95][i % 3]));
 let declineStart = 0;
 function rainSparks(now) {
@@ -445,22 +467,153 @@ function rainSparks(now) {
     1 - g.users / declineStart,
     1 - Math.min(1, g.users / 10),
   );
-  sparks.count = Math.round(7 + 110 * danger * danger);
+  sparks.count = Math.round(18 + 240 * danger * danger);
   for (let i = 0; i < sparks.count; i++) {
-    const age = (now * 0.001 * (1.1 + (i % 7) * 0.09) + i * 0.618) % 1;
-    const drift = Math.sin(i * 73) * (0.45 + danger);
-    const size = 0.025 * (1 - age * 0.7);
+    const burst = i % 3 !== 0;
+    const seed = burst ? Math.floor(i / 12) : i;
+    const age = (now * 0.001 * (0.9 + (seed % 7) * 0.08) + seed * 0.618) % 1;
+    const kick = burst ? 0.7 + danger * 1.25 : 0;
+    const drift = Math.sin(i * 73) * (0.7 + danger + kick);
+    const size = (0.027 + danger * 0.015) * (1 - age * 0.8);
+    const horizontal = i % 4 < 2,
+      sign = i % 2 ? 1 : -1;
+    const along = Math.sin(seed * 41 + (i % 4));
+    const x = horizontal ? along * 1.97 : sign * 2.04;
+    const y = horizontal ? sign * 0.86 : along * 0.83;
+    const speed = 1.1 + kick + danger;
+    const vx = horizontal ? drift * 0.5 : sign * speed;
+    const vy = horizontal ? sign * speed : drift * 0.7;
     sparkPose.position.set(
-      1.75 * Math.sin(i * 41) + drift * age,
-      0.95 + 0.55 * age - 1.45 * age * age,
-      -2.85 + age * (1.1 + danger + (i % 5) * 0.21),
+      x + vx * age,
+      1.8 + y * 0.96 + vy * age - 1.6 * age * age,
+      -3.06 - y * 0.286 + age * (0.8 + danger + (i % 5) * 0.16),
     );
-    sparkPose.rotation.set(-0.85, 0, drift * 0.45);
+    sparkPose.rotation.set(-0.45, 0, -Math.atan2(vx, vy - 3.2 * age));
     sparkPose.scale.set(size, size * (3 + danger * 4), size);
     sparkPose.updateMatrix();
     sparks.setMatrixAt(i, sparkPose.matrix);
   }
   sparks.instanceMatrix.needsUpdate = true;
+}
+const alertRig = new T.Group();
+scene.add(alertRig);
+alertRig.rotation.x = -0.32;
+const alertCanvas = document.createElement("canvas");
+alertCanvas.width = 1024;
+alertCanvas.height = 192;
+const alertMap = new T.CanvasTexture(alertCanvas);
+alertMap.colorSpace = T.SRGBColorSpace;
+const alertFace = new T.Mesh(new T.PlaneGeometry(5.6, 1.05), monitor(alertMap));
+alertRig.add(alertFace);
+function housing(parent, shape, x, y, z, w, h, d, color) {
+  const m = new T.Mesh(
+    shape,
+    new T.MeshStandardMaterial({ color, metalness: 0.32, roughness: 0.4 }),
+  );
+  m.position.set(x, y, z);
+  m.scale.set(w, h, d);
+  parent.add(m);
+  return m;
+}
+housing(alertRig, geo, 0, 0, -0.34, 6.08, 1.52, 0.53, 0x111e30);
+housing(alertRig, geo, 0, 0, -0.065, 5.87, 1.33, 0.11, 0x526781);
+for (const side of [-1, 1]) {
+  housing(alertRig, geo, side * 1.95, -0.94, -0.32, 0.32, 0.78, 0.34, 0x36475d);
+  for (const sign of [-1, 1])
+    housing(
+      alertRig,
+      ball,
+      side * 2.87,
+      sign * 0.59,
+      0.005,
+      0.075,
+      0.075,
+      0.05,
+      0xb4c2cd,
+    );
+}
+const beacons = [-1, 1].map((side) => {
+  const mount = new T.Group();
+  mount.position.x = side * 3.72;
+  mount.rotation.x = 0.22;
+  alertRig.add(mount);
+  housing(mount, geo, -side * 0.34, -0.58, -0.18, 1.35, 0.2, 0.81, 0x37485d);
+  housing(mount, drum, 0, -0.43, 0, 1.22, 0.22, 1.22, dark);
+  housing(mount, drum, 0, -0.29, 0, 1.12, 0.1, 1.12, 0xabb9c8);
+  const lens = housing(mount, drum, 0, 0.05, 0, 1, 0.62, 1, 0xed1422);
+  const cap = housing(mount, ball, 0, 0.35, 0, 1, 0.77, 1, 0xed1422);
+  cap.material.dispose();
+  cap.material = lens.material;
+  Object.assign(lens.material, {
+    transparent: true,
+    opacity: 0.53,
+    depthWrite: false,
+    roughness: 0.16,
+  });
+  const rotor = new T.Group();
+  mount.add(rotor);
+  const bulb = housing(rotor, ball, 0, 0.14, 0.17, 0.52, 0.68, 0.52, 0xff591c);
+  housing(rotor, drum, 0, 0.1, 0, 0.29, 0.68, 0.29, 0xffb461);
+  housing(mount, ball, -0.22, 0.43, 0.39, 0.11, 0.21, 0.07, 0xffdfcb);
+  const lamp = new T.PointLight(0xff3610, 0, 4);
+  lamp.position.set(0, 0.35, 0.64);
+  mount.add(lamp);
+  return { mount, bulb, lamp, rotor, lens };
+});
+let countdown = null,
+  raisedAt = 0;
+function showCountdown(seconds) {
+  if (countdown === seconds) return;
+  if (countdown === null) raisedAt = performance.now();
+  countdown = seconds;
+  if (seconds === null) return;
+  const c = alertCanvas.getContext("2d");
+  c.fillStyle = "#ff7754";
+  c.fillRect(0, 0, 1024, 192);
+  c.fillStyle = "#400f20";
+  c.fillRect(9, 9, 1006, 174);
+  c.fillStyle = "#fff6e1";
+  c.font = "bold 83px sans-serif";
+  c.fillText("APP SHUTDOWN", 38, 126, 730);
+  c.fillStyle = "#ffb765";
+  c.font = "bold 134px monospace";
+  c.fillText(seconds + "s", 820, 144, 178);
+  alertMap.needsUpdate = true;
+}
+function animateAlert(now) {
+  alertRig.visible = countdown !== null;
+  if (!alertRig.visible) return;
+  const elapsed = Math.max(0, now - raisedAt);
+  const pop = (delay) => {
+    const t = reducedMotion.matches
+      ? 1
+      : Math.min(1, Math.max(0, (elapsed - delay) / 480));
+    return 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
+  };
+  const rise = pop(0);
+  alertRig.position.set(0, 2.85 + 1.19 * rise, -3.4);
+  alertRig.scale.y = Math.max(0.001, rise);
+  beacons.forEach(({ mount, lamp, bulb, rotor, lens }, i) => {
+    const lift = pop(100 + i * 90);
+    mount.scale.setScalar(Math.max(0.001, lift));
+    mount.position.y = (lift - 1) * 0.6;
+    const pulse = reducedMotion.matches
+      ? 1
+      : 0.5 + 0.5 * Math.cos(elapsed * 0.008 + i * Math.PI);
+    rotor.rotation.y = reducedMotion.matches
+      ? 0
+      : elapsed * 0.008 + i * Math.PI;
+    lens.material.emissive.setHex(0xff1606);
+    lens.material.emissiveIntensity = blackout ? 0 : 0.12 + pulse * 0.85;
+    bulb.material.emissive.setHex(0xff7020);
+    bulb.material.emissiveIntensity = blackout ? 0 : 0.25 + 2 * pulse;
+    bulb.material.color.setRGB(
+      0.36 + 0.64 * pulse,
+      0.012 + 0.32 * pulse ** 3,
+      0.012,
+    );
+    lamp.intensity = blackout ? 0 : lift * (1 + 10 * pulse);
+  });
 }
 function dashboards() {
   const power = g.power ?? g.cpu[2],
@@ -474,6 +627,8 @@ function dashboards() {
   // Match the server's loss conditions so even the last user gets a warning.
   const losing =
     g.app && (g.faults || power < load || g.tiles[24].fire || g.tiles[74].fire);
+  const shutdown = losing && g.users > 0 && g.users <= 5;
+  showCountdown(shutdown ? g.users : blackout ? 0 : null);
   declineStart = losing ? Math.max(declineStart, g.users) : 0;
   const warning = !losing
     ? 0
@@ -487,9 +642,12 @@ function dashboards() {
         ? "GUESTS +" + g.bonus + " / " + Math.ceil(g.remaining / 10) + "s"
         : "ACTIVE USERS",
     (g.users + (g.bonus || 0)).toLocaleString(),
-    losing
-      ? "Falling"
-      : "Goal " + Intl.NumberFormat("en", { notation: "compact" }).format(goal),
+    g.lossPause
+      ? "Offline"
+      : losing
+        ? "Falling"
+        : "Goal " +
+          Intl.NumberFormat("en", { notation: "compact" }).format(goal),
     g.users / goal,
     warning,
   );
@@ -520,6 +678,7 @@ const glyphs = {
   I: [7, 2, 2, 2, 7],
   N: [9, 13, 11, 9, 9],
 };
+const signMaterials = [];
 function roomSign(x, title, color) {
   const sign = new T.Group();
   scene.add(sign);
@@ -560,6 +719,7 @@ function roomSign(x, title, color) {
     ),
   );
   sign.add(letters);
+  signMaterials.push(letters.material);
 }
 roomSign(-8, "STORAGE", 0xffb347);
 roomSign(8, "MEETINGS", 0x66ebff);
@@ -707,6 +867,24 @@ function draw() {
     if (t.fire)
       label(x, 0.6, z + 0.35, "! " + Math.ceil(t.fire / 10), "#ff7080", 0.7);
   });
+  for (const a of g.projections ?? []) {
+    if (a.progress == null) continue;
+    const x = floorX(a.target),
+      z = floorZ(a.target) + 0.59;
+    box(x, 2.46, z, 1.53, 0.18, 0.08, 0x0b1a32);
+    const w = 1.44 * a.progress;
+    if (w > 0)
+      box(
+        x - 0.72 + w / 2,
+        2.46,
+        z + 0.05,
+        w,
+        0.12,
+        0.07,
+        a.review ? 0x42ff91 : 0x41ecff,
+      );
+    label(x, 2.75, z, a.review ? "Reviewing" : "Coding", "#fff", 1.28);
+  }
   for (let p of g.p) {
     let x = floorX(p.i),
       z = floorZ(p.i),
@@ -765,88 +943,215 @@ function draw() {
       0.86,
     );
   }
+  if (blackout)
+    for (const child of group.children)
+      if (child.isSprite) child.visible = false;
   for (const id of actors.keys())
     if (!g.p.some((p) => p.id === id)) actors.delete(id);
 }
-ws.onmessage = (e) => {
-  g = JSON.parse(e.data);
-  let m = !watching && g.credits ? "upgrade" : "play";
-  if (mode !== m) {
-    mode = m;
-    let menu = $("menu");
-    menu.hidden = m === "play";
-    menu.innerHTML = "<h1>Choose a free upgrade</h1>";
-    if (m === "upgrade")
-      for (let [a, title] of [
-        ["upgrade0", "Agent holograms"],
-        ["upgrade1", "Test stations"],
-        ["upgrade2", "Server racks"],
-      ]) {
-        let b = document.createElement("button");
-        b.textContent =
-          m === "upgrade" && [g.auto, g.tests, g.racks][+a.at(-1)]
-            ? "+1 " + ["Agent", "Testing", "Live"][+a.at(-1)] + " compute"
-            : title;
-        b.onclick = () => send(a);
-        b.style.margin = "5px";
-        menu.append(b);
-      }
-  }
-  if (m !== "play" && mode === m && !$("menu").contains(document.activeElement))
-    $("menu").querySelector("button")?.focus();
-  $("controls").textContent =
-    ["WASD + Space", "Arrows + Enter", "IJKL + U", "8456 + 7"]
-      .slice(0, g.local.length)
-      .join("   /   ") + "   ·   ← Storage   ·   Meetings →";
-  $("stats").textContent =
-    "v" +
-    g.version +
-    "   •   Compute " +
+const screen = document.createElement("canvas");
+screen.width = 2048;
+screen.height = 320;
+const pen = screen.getContext("2d"),
+  texture = new T.CanvasTexture(screen);
+texture.colorSpace = T.SRGBColorSpace;
+texture.anisotropy = Math.min(8, r.capabilities.getMaxAnisotropy());
+const deck = new T.Group();
+// Keep the interactive 3D console just inside the lower camera frustum.
+scene.add(cam);
+cam.add(deck);
+deck.rotation.x = -0.09;
+function positionDeck() {
+  const depth = 8;
+  const half = depth * Math.tan(T.MathUtils.degToRad(cam.fov / 2));
+  const scale = Math.min((half * cam.aspect) / 6.85, half * 0.169);
+  deck.scale.setScalar(scale);
+  deck.position.set(0, -half + 1.16 * scale, -depth);
+}
+positionDeck();
+addEventListener("resize", positionDeck);
+const casing = new T.Mesh(geo, new T.MeshStandardMaterial({ color: 0x435975 }));
+casing.scale.set(13.1, 2.16, 0.2);
+deck.add(casing);
+const face = new T.Mesh(new T.PlaneGeometry(12.8, 2), monitor(texture));
+face.position.z = 0.105;
+deck.add(face);
+const raycast = new T.Raycaster();
+let actions = [],
+  stamp = "",
+  notice = "";
+function hit(e) {
+  raycast.setFromCamera(
+    {
+      x: (e.clientX / innerWidth) * 2 - 1,
+      y: 1 - (e.clientY / innerHeight) * 2,
+    },
+    cam,
+  );
+  const uv = raycast.intersectObject(face)[0]?.uv;
+  return (
+    uv &&
+    actions.find(
+      (a) =>
+        Math.abs(uv.x * 2048 - a.x) < a.w / 2 &&
+        Math.abs((1 - uv.y) * 320 - a.y) < 37,
+    )
+  );
+}
+r.domElement.onpointermove = (e) =>
+  (r.domElement.style.cursor = hit(e) ? "pointer" : "");
+r.domElement.onclick = (e) => hit(e)?.run();
+function drawDeck() {
+  const crew = g.p.map(
+    (p, i) =>
+      "P" +
+      (p.id + 1) +
+      " " +
+      (p.load || g.actions[i][2]) +
+      " · " +
+      (p.b
+        ? (p.b.dirty ? "⚠ " : "") +
+          p.b.name +
+          " " +
+          (p.b.parts.map((x) => ["UI", "Logic", "Auth"][x]).join("+") ||
+            (p.b.ready ? "Merge" : "Review"))
+        : "Empty") +
+      " [" +
+      p.xp.join("/") +
+      "]",
+  );
+  const status =
+    "Agents / Tests / Live   " +
     g.cpu.join(" / ") +
-    "   Agents / Tests / Live   •   " +
+    "   ·   " +
     (g.faults || 0) +
     " bugs";
-  $("msg").textContent = !g.app
-    ? g.last
-      ? "Pivot • Walk to the remaining kiosk and press Space"
-      : "Choose an app • Walk beside Loop or Till and press Space"
-    : g.p.find((p) => p.load && g.local.includes(p.id))?.routing
-      ? "Walk your route • Space finishes the run"
-      : g.version
-        ? g.log + " · Storage on the left"
-        : "First release   /   Inbox → Dev → QA → Repo (Merge)   ·   Walk beside a station";
-  if (watching) {
-    $("msg").textContent = "AI DEMO  ·  " + g.caption;
-    $("controls").textContent =
-      "Watching an automated player · Exit demo to play";
+  const message =
+    notice ||
+    (watching
+      ? "DEMO · " + (g.lossPause ? "App shutdown · Starting over" : g.caption)
+      : !g.app
+        ? g.last
+          ? "Pivot · Choose the remaining kiosk"
+          : "Walk beside Loop or Till and press Space"
+        : g.p.some((p) => p.routing && g.local.includes(p.id))
+          ? "Walk your route · Space to finish"
+          : g.version
+            ? g.log
+            : "Inbox → Dev → QA → Repo (Merge)");
+  const controls = watching
+    ? "Automated player"
+    : ["WASD + Space", "Arrows + Enter", "IJKL + U", "8456 + 7"]
+        .slice(0, g.local.length)
+        .join(" · ");
+  const options = ["Agent holograms", "Test stations", "Server racks"].map(
+    (s, i) =>
+      [g.auto, g.tests, g.racks][i]
+        ? "+1 " + ["Agent", "Testing", "Live"][i] + " compute"
+        : s,
+  );
+  const key = JSON.stringify([
+    crew,
+    status,
+    message,
+    controls,
+    mode,
+    choice,
+    options,
+  ]);
+  if (stamp === key) return;
+  stamp = key;
+  actions = [];
+  pen.fillStyle = "#081829";
+  pen.fillRect(0, 0, 2048, 320);
+  function print(text, x, y, w, color = "#eefaff", size = 48) {
+    pen.fillStyle = color;
+    pen.textAlign = "center";
+    pen.textBaseline = "middle";
+    pen.font = "bold " + size + "px sans-serif";
+    pen.fillText(text, x, y, w);
   }
-  $("crew").innerHTML = g.p
-    .map(
-      (p) =>
-        '<span style="color:' +
-        colors[p.id] +
-        '">P' +
-        (p.id + 1) +
-        " " +
-        (p.load || g.actions[g.p.indexOf(p)][2]) +
-        " • " +
-        (p.b
-          ? p.b.name +
-            " " +
-            (p.b.dirty ? "⚠ " : "") +
-            (p.b.parts.map((x) => ["UI", "Logic", "Auth"][x]).join("+") ||
-              (p.b.ready ? "Merge" : "Review"))
-          : "Empty") +
-        " [" +
-        p.xp.join("/") +
-        "]</span>",
-    )
-    .join("　");
+  function button(text, x, y, w, run, selected = false) {
+    actions.push({ x, y, w, run });
+    pen.fillStyle = selected ? "#ffbf58" : "#1a4863";
+    pen.fillRect(x - w / 2, y - 36, w, 72);
+    print(text, x, y, w - 32, selected ? "#111e30" : "#afffed", 43);
+  }
+  print("PATCH BAY", 174, 49, 300, "#68efcd");
+  print(status, 697, 49, 690);
+  button(watching ? "Exit demo" : "Watch demo", 1220, 49, 320, () => {
+    const url = new URL(location.href);
+    if (watching) url.searchParams.delete("demo");
+    else url.searchParams.set("demo", "1");
+    location.assign(url);
+  });
+  if (!watching) {
+    button("Copy room link", 1580, 49, 365, async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        notice = "Room link copied";
+      } catch {
+        notice = "Copy the address from your browser";
+      }
+      setTimeout(() => (notice = ""), 2400);
+    });
+    button("+ Local", 1900, 49, 238, () => send("join"));
+  }
+  if (mode === "upgrade") {
+    print(
+      "Free upgrade · Move to choose and press Space",
+      1024,
+      133,
+      1950,
+      "#ffcf74",
+    );
+    options.forEach((s, i) =>
+      button(s, 354 + i * 670, 221, 640, () => upgrade(i), i === choice),
+    );
+  } else {
+    print(message, 1024, 132, 1970, "#ffcf74", 52);
+    crew.forEach((s, i) =>
+      print(
+        s,
+        ((i + 0.5) * 2048) / crew.length,
+        204,
+        2048 / crew.length - 24,
+        colors[g.p[i].id],
+      ),
+    );
+  }
+  print(controls, 540, 288, 1020, "#cee1ff", 40);
+  ["■ Spec", "■ Code", "■ Reviewed"].forEach((s, i) =>
+    print(
+      s,
+      1200 + i * 300,
+      288,
+      282,
+      ["#ffc340", "#78baff", "#42ff91"][i],
+      40,
+    ),
+  );
+  texture.needsUpdate = true;
+}
+function upgrade(i) {
+  send("upgrade" + i);
+  choice = 0;
+}
+ws.onmessage = (e) => {
+  const next = JSON.parse(e.data);
+  if (g?.app && !next.app && next.last) outageUntil = performance.now() + 3000;
+  g = next;
+  blackout =
+    !!g.lossPause || (!watching && !g.app && performance.now() < outageUntil);
+
+  mode = !watching && g.credits ? "upgrade" : "play";
+  drawDeck();
   draw();
 };
-ws.onclose = () =>
-  ($("msg").textContent = "Disconnected • waiting for preview to reconnect");
-
+ws.onclose = () => {
+  notice = "Disconnected · Reconnecting";
+  if (g) drawDeck();
+};
 const keys = [
   ["d", "s", "a", "w", " "],
   ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Enter"],
@@ -866,14 +1171,11 @@ function key(e) {
       return;
     }
     if (mode !== "play") {
-      let buttons = [...$("menu").querySelectorAll("button")];
-      if (!buttons.length || e.repeat) return;
-      if (j === 4) {
-        buttons[choice % buttons.length].click();
-        choice = 0;
-      } else {
-        choice = (choice + (j < 2 ? 1 : -1) + buttons.length) % buttons.length;
-        buttons[choice].focus();
+      if (e.repeat || mode !== "upgrade") return;
+      if (j === 4) upgrade(choice);
+      else {
+        choice = (choice + (j < 2 ? 1 : 2)) % 3;
+        drawDeck();
       }
       return;
     }
@@ -921,7 +1223,7 @@ if (/^#[a-z0-9-]{1,32}$/i.test(location.hash)) watchPreview();
 function createStreet() {
   const city = new T.Group();
   scene.add(city);
-  city.position.y = -0.72;
+  city.position.y = -3.6;
   const material = new T.MeshBasicMaterial();
   const batches = new Map();
   function part(parent, x, y, z, w, h, d, color, shape = geo) {
@@ -955,7 +1257,7 @@ function createStreet() {
     slab(5, 0, 5.35 + i * 0.53, 1.65, 0.015, 0.28, paint);
   for (let i = -12; i <= 12; i++) {
     const x = i * 2.6,
-      h = 1.1 + ((i * i) % 5) * 0.4;
+      h = 3.98 + ((i * i) % 5) * 0.4;
     slab(x, h / 2, -9, 2.48, h, 2.7, i % 2 ? 0x435674 : 0x34455c);
     slab(x, h, -9, 2.55, 0.12, 2.8, paving);
     slab(x + 0.4, h + 0.14, -9, 0.75, 0.3, 0.55, asphalt);

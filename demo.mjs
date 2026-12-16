@@ -62,11 +62,13 @@ export function play(g) {
       g.caption =
         "Repo breached · Losing users · Hold Space beside Repo to repair";
     } else {
-      g.caption = g.tiles[17].b
-        ? "Hologram coding at Dev"
-        : g.tiles[22].b || g.tiles[23].b
-          ? "QA passed · Conveyor delivering to Repo"
-          : "Cloud agents online · Conveyors moving tickets";
+      g.caption = g.tiles[21].b
+        ? "Hologram reviewing at QA"
+        : g.tiles[17].b
+          ? "Hologram coding at Dev"
+          : g.tiles[22].b || g.tiles[23].b
+            ? "QA passed · Conveyor delivering to Repo"
+            : "Cloud agents online · Conveyors moving tickets";
     }
     return;
   }
