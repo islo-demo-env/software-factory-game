@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { HAT_NAMES, HAT_PARTS, hatForPlayer } from "./hats.mjs";
+import {
+  HAT_NAMES, HAT_PARTS, HAT_TOP, PLAYER_TAG_Y, PLAYER_PROMPT_Y,
+  hatForPlayer,
+} from "./hats.mjs";
 
 test("ten named hats have distinct modeled silhouettes", () => {
   assert.equal(HAT_NAMES.length, 10);
@@ -34,4 +37,16 @@ test("room assignments are stable, shared, varied and distinct across seats", ()
     hats.forEach((hat) => styles.add(hat));
   }
   assert.equal(styles.size, 10);
+});
+
+test("player labels clear every hat and one another", () => {
+  const tallestPart = Math.max(...HAT_PARTS.flatMap((parts) =>
+    parts.map(({ y, h }) => y + h / 2),
+  ));
+  assert.equal(HAT_TOP, tallestPart);
+  // Sprite heights follow the width ratios in client.js's label function.
+  const tagHalfHeight = 0.86 * 0.29 / 2;
+  const promptHalfHeight = 2.35 * 0.22 / 2;
+  assert.ok(PLAYER_TAG_Y - tagHalfHeight > HAT_TOP + 0.05);
+  assert.ok(PLAYER_PROMPT_Y - promptHalfHeight > PLAYER_TAG_Y + tagHalfHeight + 0.05);
 });

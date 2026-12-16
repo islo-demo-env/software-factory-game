@@ -70,3 +70,10 @@ export const HAT_PARTS = [
     part("cylinder", 0, 1.32, -0.02, 0.70, 0.06, 0.65, "light"),
   ],
 ];
+
+// Keep the player UI above even the tallest crown and its sprite bounds.
+export const HAT_TOP = Math.max(...HAT_PARTS.flatMap((parts) =>
+  parts.map(({ y, h }) => y + h / 2),
+));
+export const PLAYER_TAG_Y = HAT_TOP + 0.2;
+export const PLAYER_PROMPT_Y = PLAYER_TAG_Y + 0.55;

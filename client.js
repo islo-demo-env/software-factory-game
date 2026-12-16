@@ -1,6 +1,6 @@
 import * as T from "./three.module.js";
 import { floor, street } from "./world-layout.mjs";
-import { HAT_PARTS, hatForPlayer } from "./hats.mjs";
+import { HAT_PARTS, PLAYER_TAG_Y, PLAYER_PROMPT_Y, hatForPlayer } from "./hats.mjs";
 if (!location.hash) location.hash = Math.random().toString(36).slice(2, 12);
 const watching = new URLSearchParams(location.search).has("demo");
 const ws = new WebSocket(
@@ -950,7 +950,7 @@ function draw() {
       }
       actor.prompt = label(
         x,
-        2.09,
+        PLAYER_PROMPT_Y,
         z,
         watching
           ? "AI · " + hint
@@ -961,7 +961,7 @@ function draw() {
     } else actor.marker = null;
     actor.tag = label(
       x,
-      1.59,
+      PLAYER_TAG_Y,
       z,
       "P" + (p.id + 1) + (p.hold ? " " + p.timer : ""),
       c,
