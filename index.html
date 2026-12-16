@@ -90,19 +90,22 @@
       font-size: 12px;
     }
   }
+  body::before { content:""; position:fixed; inset:0; pointer-events:none; background:linear-gradient(#101727dc,transparent 17%,transparent 84%,#101727fa); }
+  header, footer, #menu {z-index:1}
 </style>
 <header>
   <strong>PATCH BAY</strong>
   <div id="stats"></div>
+  <button id="demo">Watch demo</button>
   <button id="invite">Copy room link</button><button id="join">+ Local</button>
 </header>
 <footer>
   <div id="msg"></div>
   <div id="crew"></div>
-  <small
+  <small><span id="controls"
     >WASD move · Space interact · Walk onto a gold dock bay to collect
-    supplies</small
+    supplies</span> · <span style="color:#ffc340">■ Spec</span> → <span style="color:#78baff">■ Code</span> → <span style="color:#42ff91">■ Reviewed</span></small
   >
 </footer>
-<section id="menu"></section>
+<section hidden id="menu"></section>
 <script type="module" src="client.js"></script>

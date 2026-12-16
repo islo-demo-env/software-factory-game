@@ -25,11 +25,32 @@ function next(i, d) {
   let n = i + dirs[d];
   return n >= 0 && n < 91 && Math.abs((n % 13) - (i % 13)) <= 1 ? n : -1;
 }
+// Keep original tile IDs so existing factories retain their layout.
+export function walkNext(i, d) {
+  if (i === 39 && d === 2) return 99;
+  if (i === 51 && d === 0) return 112;
+  if (i < 91) return next(i, d);
+  if (i === 99 && d === 0) return 39;
+  if (i === 112 && d === 2) return 51;
+  const local = (i - 91) % 15,
+    n = local + [1, 3, -1, -3][d];
+  const dest = i - local + n;
+  return n >= 0 &&
+    n < 15 &&
+    Math.abs((n % 3) - (local % 3)) <= 1 &&
+    ![106, 107, 108, 109, 111, 118, 119, 120].includes(dest)
+    ? dest
+    : -1;
+}
 function fresh() {
   let g = {
-    tiles: Array.from({ length: 91 }, () => ({})),
+    tiles: Array.from({ length: 121 }, () => ({})),
+    projections: [],
     p: [],
     users: 1,
+    bonus: 0,
+    remaining: 0,
+    cooldown: 0,
     peak: 1,
     version: 0,
     clock: 0,
@@ -42,13 +63,24 @@ function fresh() {
   for (let [i, k] of [
     [14, "Inbox"],
     [17, "Dev"],
-    [21, "Repo"],
-    [24, "Live"],
+    [21, "QA"],
+    [24, "Repo"],
     [69, "Cloud"],
     [74, "DB"],
   ])
     g.tiles[i].k = k;
   return g;
+}
+export function migrate(g) {
+  while (g.tiles.length < 121) g.tiles.push({});
+  if (g.tiles[24].k === "Live") {
+    g.tiles[21].k = "QA";
+    g.tiles[24].k = "Repo";
+    if (g.tiles[21].fire && !g.tiles[24].fire) {
+      g.tiles[24].fire = g.tiles[21].fire;
+      delete g.tiles[21].fire;
+    }
+  }
 }
 function ticket(g) {
   let m = g.app === "Loop",
@@ -81,11 +113,11 @@ function release(g, b) {
   g.users += Math.max(9, Math.ceil(g.users * 0.65));
   if (b.bugs.length) {
     g.faults = (g.faults || 0) + 1;
-    if (b.bugs.includes(2)) infect(g, g.tiles[21]);
+    if (b.bugs.includes(2)) infect(g, g.tiles[24]);
   }
   if (b.fix) g.faults = Math.max(0, g.faults - 1);
-  g.log = "Shipped " + b.name;
-  if (g.version === 4) infect(g, g.tiles[21]);
+  g.log = "Merged and live • " + b.name;
+  if (g.version === 4) infect(g, g.tiles[24]);
   if (g.users >= 10 * 2 ** g.level) {
     g.level++;
     g.credits++;
@@ -114,7 +146,7 @@ function work(g, p, t) {
       b.done.push(s);
       g.log = skills[s] + " complete • " + b.name;
     }
-  } else if (t.k === "Repo" && !b.parts.length) {
+  } else if (t.k === "QA" && !b.parts.length) {
     if (++p.timer >= 10) {
       p.timer = 0;
       let found = b.bugs.filter((x) => p.xp[x] >= b.rank);
@@ -125,9 +157,9 @@ function work(g, p, t) {
         ? "Review failed • return to Dev"
         : b.rank > 0 && b.done.some((x) => p.xp[x] < b.rank)
           ? "Low expertise • test before shipping"
-          : "Ready to ship";
+          : "Reviewed • Merge at Repo";
     }
-  } else if (t.k === "Live" && b.ready && !g.tiles[74].fire) {
+  } else if (t.k === "Repo" && b.ready && !g.tiles[74].fire) {
     release(g, b);
     delete p.b;
   }
@@ -147,7 +179,7 @@ const tools = [
   "Switch",
 ];
 function dock(g, i) {
-  let k = tools[i - 78];
+  let k = tools[i - 91];
   if (
     (k === "Agent" && !g.auto) ||
     (skills.includes(k) && !g.tests) ||
@@ -160,7 +192,7 @@ function free(g, i) {
   let t = g.tiles[i];
   return (
     i >= 0 &&
-    i < 78 &&
+    i < 91 &&
     t &&
     !t.k &&
     !t.b &&
@@ -171,15 +203,26 @@ function free(g, i) {
     !g.p.some((q) => q.i === i)
   );
 }
+const kiosks = { 44: "Loop", 47: "Till" };
 function context(g, p) {
   let i = p.i,
     t = g.tiles[i],
     k = dock(g, i),
     b = p.b;
-  let near = [p.dir, 0, 1, 2, 3].map((d) => next(i, d)).filter((n) => n >= 0);
+  let near =
+    i >= 91
+      ? []
+      : [p.dir, 0, 1, 2, 3].map((d) => next(i, d)).filter((n) => n >= 0);
+  if (!g.app) {
+    const n = near.find((j) => kiosks[j] && kiosks[j] !== g.last);
+    return n == null
+      ? ["wait", i, "Walk beside an app kiosk"]
+      : ["launch", n, "Launch " + kiosks[n]];
+  }
   let target = near.find((n) => g.tiles[n].fire && g.tiles[n].k);
   if (p.load) {
-    if (i >= 78) return ["return", i, "Return " + p.load];
+    if (i >= 106) return ["wait", i, "Return to factory"];
+    if (i >= 91) return ["return", i, "Return " + p.load];
     if (["Cable", "Belt", "Bridge"].includes(p.load))
       return ["route", i, (p.routing ? "Finish " : "Start ") + p.load];
     if (["Reject", "Switch"].includes(p.load))
@@ -189,6 +232,14 @@ function context(g, p) {
       ? ["place", n, "Place " + p.load]
       : ["wait", i, "Need clear space ahead"];
   }
+  if (i >= 106) {
+    if (b) return ["wait", i, "Finish ticket first"];
+    if (g.cooldown)
+      return ["wait", i, "Available in " + Math.ceil(g.cooldown / 10) + "s"];
+    if (i === 110) return ["meet", i, "Hold to meet", 20];
+    if (i === 116) return ["stream", i, "Hold to stream", 35];
+    return ["wait", i, "Stand on Meet or Stream"];
+  }
   if (!b && t.wire) return ["cut", i, "Unplug"];
   if (target != null) return ["repair", target, "Hold to repair", 25];
   if (b) {
@@ -197,14 +248,14 @@ function context(g, p) {
       : b.parts.length
         ? "Dev"
         : !b.ready
-          ? "Repo"
+          ? "QA"
           : g.tiles[74].fire
             ? "DB"
-            : "Live";
+            : "Repo";
     let n = near.find((j) => g.tiles[j].k === goal);
     if (n != null) {
       if (b.dirty) return ["discard", n, "Discard"];
-      if (goal === "Live") return ["ship", n, "Deploy"];
+      if (goal === "Repo") return ["merge", n, "Merge"];
       return goal === "Dev"
         ? [
             "code",
@@ -218,6 +269,7 @@ function context(g, p) {
   }
   if (t.b) return ["take", i, "Pick up"];
   if (k) return ["load", i, "Take " + k];
+  if (i >= 91) return ["wait", i, "Choose supplies"];
   if (t.high != null || t.belt != null) return ["remove", i, "Lift belt"];
   for (let n of near) {
     let u = g.tiles[n];
@@ -225,7 +277,7 @@ function context(g, p) {
     if (u.k === "Cloud") return ["cloud", n, "Shift compute"];
     if (u.k && ![17, 21, 24, 74].includes(n)) return ["move", n, "Move " + u.k];
   }
-  return ["wait", i, "Go to Inbox or Dock"];
+  return ["wait", i, "Inbox · Storage left · Meetings right"];
 }
 function lay(t, k, d) {
   if (k === "Cable") t.wire = true;
@@ -237,6 +289,11 @@ function interact(g, p) {
     t = g.tiles[n];
   if (n !== p.i) p.dir = dirs.indexOf(n - p.i);
   switch (op) {
+    case "meet":
+    case "stream":
+      p.hold = true;
+      p.timer = 0;
+      break;
     case "load":
       p.load = dock(g, n);
       break;
@@ -276,7 +333,7 @@ function interact(g, p) {
       delete t.wire;
       t.fire = 0;
       break;
-    case "ship":
+    case "merge":
       work(g, p, t);
       break;
     case "repair":
@@ -294,11 +351,12 @@ function interact(g, p) {
 }
 function input(g, p, a) {
   if (!p) return;
-  if (!g.app) {
-    if (["Loop", "Till"].includes(a) && a !== g.last) {
-      g.app = a;
-      g.log = "Collect a ticket at Inbox";
+  if (!g.app && !/^[0-3]$/.test(a)) {
+    const [op, n] = context(g, p);
+    if (a === "use" && op === "launch") {
+      g.app = kiosks[n];
       g.users = 1;
+      g.log = "Collect a ticket at Inbox";
     }
     return;
   }
@@ -331,9 +389,9 @@ function input(g, p, a) {
     p.hold = false;
     p.timer = 0;
     p.dir = +a;
-    let n = next(p.i, p.dir),
+    let n = walkNext(p.i, p.dir),
       u = g.tiles[n];
-    if (!u || u.k) return;
+    if (!u || u.k || (!g.app && kiosks[n] && kiosks[n] !== g.last)) return;
     if (u.b && u.belt != null) {
       let v = dirs
         .map((_, j) => g.tiles[next(n, j)])
@@ -343,7 +401,7 @@ function input(g, p, a) {
       delete u.b;
     }
     if (p.routing) {
-      if (n >= 78) return;
+      if (n >= 91) return;
       lay(here, p.load, p.dir);
       lay(u, p.load, p.dir);
     }
@@ -395,16 +453,60 @@ function input(g, p, a) {
 function tick(g) {
   if (!g.app) return;
   g.clock++;
+  if (g.cooldown) g.cooldown--;
+  if (g.remaining && !--g.remaining) {
+    g.bonus = 0;
+    g.log = "Guest session ended";
+  }
+
   let T = g.tiles;
   for (let p of g.p)
     if (p.hold) {
       let action = context(g, p);
+      if (action[0] === "meet" || action[0] === "stream") {
+        if (++p.timer >= action[3]) {
+          const stream = action[0] === "stream";
+          g.bonus = stream
+            ? Math.max(10, g.users)
+            : Math.max(5, Math.ceil(g.users / 2));
+          g.remaining = stream ? 300 : 600;
+          g.cooldown = g.remaining + 150;
+          g.log = stream ? "Stream live" : "Client meeting";
+          p.hold = false;
+          p.timer = 0;
+        }
+        continue;
+      }
       if (!action[3] || action[1] !== next(p.i, p.dir)) {
         p.hold = false;
         p.timer = 0;
       } else work(g, p, T[action[1]]);
     }
-  let agents = T.filter((t) => t.k === "Agent").length;
+  // Projectors dispatch workers to stationary tickets. Only belts move cargo.
+  const stations = (k) =>
+    T.flatMap((t, i) => (t.k === k && !t.fire ? [i] : []));
+  const pads = stations("Agent"),
+    racks = stations("Server"),
+    cloud = stations("Cloud")[0];
+  const capacity = racks.length + (cloud == null ? 0 : g.cpu[0]);
+  const jobs = stations("Dev").filter(
+    (i) => T[i].b?.parts.length && !T[i].b.dirty,
+  );
+  const agents = pads.length;
+  const previous = g.projections || [];
+  g.projections = capacity
+    ? pads.map((pad, j) => {
+        const target = jobs[j] ?? pad;
+        const old = previous.find((a) => a.pad === pad && a.target === target);
+        return {
+          pad,
+          target,
+          source: racks[j % capacity] ?? cloud,
+          since: old?.since ?? g.clock,
+        };
+      })
+    : [];
+
   if (g.clock % 5 === 0)
     T.forEach((t, i) => {
       if (t.fire) {
@@ -419,14 +521,20 @@ function tick(g) {
         if (t.b) t.b.dirty = true;
       }
       let b = t.b;
-      if (t.k === "Inbox" && !b && agents && !t.fire && g.clock % 40 === 0)
+      if (
+        t.k === "Inbox" &&
+        !b &&
+        g.projections.length &&
+        !t.fire &&
+        g.clock % 40 === 0
+      )
         t.b = ticket(g);
       if (b && !t.fire) {
+        const worker = g.projections.find((a) => a.target === i && a.pad !== i);
         if (
-          t.k === "Agent" &&
-          g.cpu[0] &&
-          b.parts.length &&
-          g.clock % (5 * Math.max(1, Math.ceil(agents / g.cpu[0]))) === 0
+          worker &&
+          g.clock - worker.since >= 7 &&
+          g.clock % (5 * Math.ceil(agents / capacity)) === 0
         ) {
           let s = b.parts.shift();
           b.done.push(s);
@@ -440,8 +548,8 @@ function tick(g) {
           b.parts.push(s);
           b.ready = false;
         }
-        if (t.k === "Repo" && !b.parts.length) b.ready = true;
-        if (t.k === "Live" && b.ready && !T[74].fire) {
+        if (t.k === "QA" && !b.parts.length) b.ready = true;
+        if (t.k === "Repo" && b.ready && !T[74].fire) {
           release(g, b);
           delete t.b;
           return;
@@ -458,7 +566,10 @@ function tick(g) {
             : t.belt;
         if (t.k) {
           if (
-            (t.k === "Agent" && item.parts.length && !t.fire) ||
+            t.fire ||
+            t.k === "Repo" ||
+            (t.k === "Dev" && item.parts.length) ||
+            (t.k === "QA" && !item.ready) ||
             (skills.includes(t.k) && !g.cpu[1])
           )
             continue;
@@ -469,14 +580,23 @@ function tick(g) {
         if (high && n.high != null) {
           if (n.upper) continue;
           n.upper = item;
-        } else if (!deliver(g, n, item)) continue;
+        } else if (
+          n.k === "Agent" ||
+          (n.k === "QA" && item.parts.length) ||
+          (n.k === "Repo" && !item.ready) ||
+          !deliver(g, n, item)
+        )
+          continue;
         item.moved = g.clock;
         delete t[slot];
       }
     });
   if (g.clock % 10 === 0) {
     let load =
-      1 + Math.floor(Math.log10(g.users) * (g.app === "Loop" ? 1.3 : 1));
+      1 +
+      Math.floor(
+        Math.log10(g.users + (g.bonus || 0)) * (g.app === "Loop" ? 1.3 : 1),
+      );
     let power = g.cpu[2] + T.filter((t) => t.k === "Server" && !t.fire).length;
     g.power = power;
     g.load = load;
@@ -506,4 +626,4 @@ function tick(g) {
   }
 }
 
-export { fresh, tick, input, tools, context, dock };
+export { kiosks, fresh, tick, input, tools, context, dock };

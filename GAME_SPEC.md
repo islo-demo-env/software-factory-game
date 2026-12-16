@@ -6,6 +6,7 @@ Two to four players share a continuous factory online or on one screen. Grow one
 An original top-down 3D factory starts nearly empty. Large wall dashboards show the app, usage and operating metrics. Stations, server racks and conveyors gradually consume walking space. Players must still reach bottlenecks and emergency disconnects after automation.
 
 ## Delivery
+Inbox → Dev → QA → Repo. Yellow specs become blue code, then green reviewed tickets. Merge at Repo immediately goes live. Cloud or local servers project mobile robots that code at Dev. Players and belts handle physical tickets.
 Players physically carry issues between stations before building conveyors with routing rules. More agents generate more work with hidden defects. Specialized test stations catch different defect classes. Split finite compute among agents, staging tests and live traffic. A team that speeds up coding can starve its own tests.
 
 ## Breaches

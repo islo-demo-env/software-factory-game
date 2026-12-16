@@ -1,10 +1,39 @@
-import { fresh, tick, input, tools, context, dock } from "./server.mjs";
+import {
+  migrate,
+  kiosks,
+  fresh,
+  tick,
+  input,
+  tools,
+  context,
+  dock,
+} from "./server.mjs";
 import { WebSocketServer } from "ws";
 import fs from "node:fs";
 import { server } from "./server.mjs";
+import { demo, play } from "./demo.mjs";
 server.listen(8080);
 let rooms = new Map();
 new WebSocketServer({ server }).on("connection", (ws, req) => {
+  if (req.url === "/?demo") {
+    const g = demo();
+    const timer = setInterval(() => {
+      play(g);
+      if (ws.readyState === 1 && ws.bufferedAmount < 64000)
+        ws.send(
+          JSON.stringify({
+            ...g,
+            kiosks: g.app ? {} : kiosks,
+            dock: tools.map((_, i) => dock(g, 91 + i)),
+            actions: [context(g, g.p[0])],
+            local: [0],
+            tools,
+          }),
+        );
+    }, 100);
+    ws.on("close", () => clearInterval(timer));
+    return;
+  }
   let id = req.url.slice(1);
   if (!/^[a-z0-9-]{1,32}$/i.test(id)) return ws.close();
   let file = "save-" + id + ".json";
@@ -17,6 +46,7 @@ new WebSocketServer({ server }).on("connection", (ws, req) => {
   let r = rooms.get(id),
     g = r.g,
     local = [];
+  migrate(g);
   r.clients.add(ws);
   function join() {
     let n = [0, 1, 2, 3].find((x) => !g.p.some((p) => p.id === x));
@@ -36,7 +66,7 @@ new WebSocketServer({ server }).on("connection", (ws, req) => {
   join();
   ws.on("message", (msg) => {
     let [i, a] = String(msg).split(":");
-    if (!/^(join|use|stop|[0-3]|Loop|Till|upgrade[012])$/.test(a)) return;
+    if (!/^(join|use|stop|[0-3]|upgrade[012])$/.test(a)) return;
     if (a === "join") join();
     else if (/^[0-3]$/.test(i) && a) input(g, local[i], a);
   });
@@ -57,7 +87,8 @@ new WebSocketServer({ server }).on("connection", (ws, req) => {
     ws.send(
       JSON.stringify({
         ...g,
-        dock: tools.map((_, i) => dock(g, 78 + i)),
+        kiosks: g.app ? {} : kiosks,
+        dock: tools.map((_, i) => dock(g, 91 + i)),
         actions: g.p.map((p) => context(g, p)),
         local: local.map((p) => p.id),
         tools,
