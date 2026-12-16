@@ -1,4 +1,4 @@
-import { fresh, walkNext, context, input, tick, kiosks } from "./server.mjs";
+import { fresh, walkNext, context, input, tick, kiosks } from "./simulation.mjs";
 
 export function demo(automated = true, random) {
   const g = fresh();

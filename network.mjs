@@ -7,10 +7,10 @@ import {
   tools,
   context,
   dock,
-} from "./server.mjs";
+} from "./simulation.mjs";
 import { WebSocketServer } from "ws";
 import fs from "node:fs";
-import { server } from "./server.mjs";
+import { server } from "./http-adapter.mjs";
 import { demo, play } from "./demo.mjs";
 import { hatForPlayer } from "./hats.mjs";
 server.listen(8080);
