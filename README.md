@@ -1,5 +1,11 @@
 # Patch Bay
 
+![Patch Bay factory floor: pick an app kiosk to start a product](assets/readme/app-selection.png)
+
+| Agent holograms coding at Dev | Repo breach: losing users until repaired |
+| --- | --- |
+| ![Demo mode with two AI players and Agent holograms coding tickets](assets/readme/demo-hologram-coding.png) | ![A breached Repo station with active users dropping](assets/readme/repo-breach.png) |
+
 Run npm ci and npm start with Node 22+ and open http://localhost:8080. Copy the full URL including its fragment to join the same room on a reachable host. Room links grant control to anyone holding them. Up to four players total. Click + Local for each additional keyboard seat.
 
 Use WASD and Space. Select menus with movement and confirm with Space. Local seats two through four use arrows and Enter, IJKL and U, or 8456 and 7 respectively.
